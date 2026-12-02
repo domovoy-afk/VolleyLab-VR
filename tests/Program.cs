@@ -26,6 +26,10 @@ Require(PlatformDetector.Evaluate(Measure(default, r), profiles, true) == Platfo
 Require(Measure(l with { Wrist = new(float.NaN, 0, 0) }, r) is null, "NaN rejected");
 Require(Measure(l with { Source = PoseSource.Controller }, r) is null, "controller rejected");
 Require(Measure(l with { Source = PoseSource.Simulated }, r) is null, "mixed sources rejected");
+Require(Measure(l with { Source = PoseSource.RuntimeHand }, r) is { },
+    "live XR hand without reported source is usable");
+Require(Measure(l with { Source = PoseSource.RuntimeHand }, default) is null,
+    "unknown source does not mask tracking loss");
 Require(MathF.Abs(joined.Normal.Length() - 1) < 0.001f && joined.Normal.Y > 0 && joined.Pitch > 0 &&
     joined.LeftArm == PoseSource.Estimated && joined.RightArm == PoseSource.RuntimeBody, "surface and provenance");
 Require(PlatformDetector.Evaluate(joined, profiles, false) == PlatformState.Adjust, "unstable pose");

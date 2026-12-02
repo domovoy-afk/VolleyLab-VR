@@ -315,6 +315,7 @@ public partial class TrackingLab : Node3D
     private static string SourceLabel(PoseSource source) => source switch
     {
         PoseSource.Optical => "Оптика", PoseSource.Controller => "Контроллер",
+        PoseSource.RuntimeHand => "XR руки (тип неизвестен)",
         PoseSource.RuntimeBody => "XR тело", PoseSource.Estimated => "Оценка",
         PoseSource.Simulated => "Симуляция", _ => "Нет данных"
     };

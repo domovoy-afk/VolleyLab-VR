@@ -3,7 +3,7 @@ using System.Numerics;
 
 namespace VolleyLab.Tracking;
 
-public enum PoseSource { Unavailable, Optical, Controller, RuntimeBody, Estimated, Simulated }
+public enum PoseSource { Unavailable, Optical, Controller, RuntimeBody, Estimated, Simulated, RuntimeHand }
 
 public readonly record struct ArmPose(Vector3 Elbow, PoseSource Source);
 public readonly record struct HandPose(Vector3 Wrist, Quaternion Rotation, PoseSource Source);

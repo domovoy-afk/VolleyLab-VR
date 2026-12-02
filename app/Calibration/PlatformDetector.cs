@@ -22,7 +22,7 @@ public static class PlatformDetector
 {
     public static PlatformPose? Measure(HandPose left, HandPose right, ArmPose leftArm, ArmPose rightArm, Vector3 headRight)
     {
-        if (left.Source is not (PoseSource.Optical or PoseSource.Simulated) || left.Source != right.Source ||
+        if (!CompatibleHands(left.Source, right.Source) ||
             leftArm.Source == PoseSource.Unavailable || rightArm.Source == PoseSource.Unavailable ||
             !TrackingMath.IsFinite(left.Wrist) || !TrackingMath.IsFinite(right.Wrist) ||
             !TrackingMath.IsFinite(leftArm.Elbow) || !TrackingMath.IsFinite(rightArm.Elbow) ||
@@ -52,6 +52,14 @@ public static class PlatformDetector
             Quaternion.Normalize(Quaternion.Inverse(left.Rotation) * right.Rotation),
             (left.Wrist + right.Wrist + leftArm.Elbow + rightArm.Elbow) * 0.25f,
             normal, leftArm.Source, rightArm.Source);
+    }
+
+    private static bool CompatibleHands(PoseSource left, PoseSource right)
+    {
+        if (left == PoseSource.Simulated)
+            return right == PoseSource.Simulated;
+        return left is PoseSource.Optical or PoseSource.RuntimeHand &&
+            right is PoseSource.Optical or PoseSource.RuntimeHand;
     }
 
     public static PlatformState Evaluate(PlatformPose? pose, ReadOnlySpan<Profile> profiles, bool stable)

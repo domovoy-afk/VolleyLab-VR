@@ -36,6 +36,7 @@ public sealed class OpenXrHands
         {
             XRHandTracker.HandTrackingSourceEnum.Unobstructed => PoseSource.Optical,
             XRHandTracker.HandTrackingSourceEnum.Controller => PoseSource.Controller,
+            XRHandTracker.HandTrackingSourceEnum.Unknown => PoseSource.RuntimeHand,
             _ => PoseSource.Unavailable
         };
         var basis = tracker.GetHandJointTransform(wristJoint).Basis;

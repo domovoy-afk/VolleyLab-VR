@@ -4,7 +4,7 @@ config_version=5
 [application]
 config/icon="res://volley.svg"
 config/name="VolleyLab VR"
-config/version="0.1.0"
+config/version="0.1.1"
 run/main_scene="res://Diagnostics/TrackingLab.tscn"
 config/features=PackedStringArray("4.7", "C#", "GL Compatibility")
 
@@ -25,5 +25,6 @@ environment/defaults/default_clear_color=Color(0.026, 0.043, 0.066, 1)
 [xr]
 openxr/enabled=true
 openxr/extensions/hand_tracking=true
+openxr/extensions/hand_tracking_unobstructed_data_source=true
 openxr/extensions/meta/body_tracking=true
 shaders/enabled=true
