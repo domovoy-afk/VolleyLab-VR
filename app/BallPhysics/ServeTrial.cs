@@ -15,6 +15,7 @@ public sealed class ServeTrial
     private static readonly Vector3 Gravity = new(0, -9.81f, 0);
 
     private float _countdown;
+    private float _headHeight;
     private float _lostTime;
     private Vector3 _velocity;
     private ContactSurface? _previous;
@@ -25,6 +26,7 @@ public sealed class ServeTrial
     public bool PausedForTracking => _lostTime > 0 && State is ServeState.Countdown or ServeState.Incoming;
     public bool Active => State is ServeState.Countdown or ServeState.Incoming or ServeState.Rebounded;
     public float Countdown => _countdown;
+    public bool WaitingForPlatform => State == ServeState.Countdown && _countdown == 0;
 
     public bool Start(float headHeight, bool trackingAvailable)
     {
@@ -36,9 +38,7 @@ public sealed class ServeTrial
         _countdown = PreparationSeconds;
         _lostTime = 0;
         _previous = null;
-        var reception = new Vector3(0, Math.Clamp(headHeight - 0.46f, 0.63f, 1.40f), -0.48f);
-        const float flight = 1.25f;
-        _velocity = (reception - Source - Gravity * (0.5f * flight * flight)) / flight;
+        _headHeight = headHeight;
         State = ServeState.Countdown;
         return true;
     }
@@ -70,10 +70,16 @@ public sealed class ServeTrial
         _lostTime = 0;
         if (State == ServeState.Countdown)
         {
-            _previous = surface;
-            _countdown -= seconds;
-            if (_countdown <= 0)
+            _countdown = Math.Max(0, _countdown - seconds);
+            if (_countdown == 0 && surface is { } platform && IsInReceptionArea(platform.Center))
+            {
+                // Aim at the detected platform once. From here the ball follows its own trajectory.
+                const float flight = 1.25f;
+                var reception = platform.Center + platform.Normal * (BallRadius * 0.35f);
+                _velocity = (reception - Source - Gravity * (0.5f * flight * flight)) / flight;
+                _previous = platform;
                 State = ServeState.Incoming;
+            }
             return;
         }
 
@@ -86,9 +92,11 @@ public sealed class ServeTrial
         {
             var movement = current.Center - previous.Center;
             float maxMotion = 2.4f * seconds;
-            if (movement.LengthSquared() <= maxMotion * maxMotion &&
-                Vector3.Dot(previous.Normal, current.Normal) >= 0.93f &&
-                PlatformContact.TrySweep(from, to, current, movement, BallRadius, out var hit) &&
+            // An abrupt change can still contact the current plate, but cannot add an inferred impulse.
+            if (movement.LengthSquared() > maxMotion * maxMotion ||
+                Vector3.Dot(previous.Normal, current.Normal) < 0.93f)
+                movement = Vector3.Zero;
+            if (PlatformContact.TrySweep(from, to, current, movement, BallRadius, out var hit) &&
                 hit.Fraction <= limit)
             {
                 float elapsed = seconds * hit.Fraction;
@@ -129,6 +137,11 @@ public sealed class ServeTrial
         }
     }
 
+    private bool IsInReceptionArea(Vector3 center) =>
+        MathF.Abs(center.X) <= 0.45f &&
+        center.Y >= 0.55f && center.Y <= Math.Min(_headHeight - 0.17f, 1.60f) &&
+        center.Z is >= -0.95f and <= -0.33f;
+
     public static bool IsInTarget(Vector3 point) =>
         Vector2.DistanceSquared(new(point.X, point.Z), new(TargetCenter.X, TargetCenter.Z))
         <= TargetRadius * TargetRadius;
@@ -141,7 +154,7 @@ public sealed class ServeTrial
 
     // Stop near the front of the player's position instead of sending the ball through them.
     private static float BehindFraction(Vector3 from, Vector3 to) =>
-        Crossing(from.Z, to.Z, -0.12f, descending: false);
+        Crossing(from.Z, to.Z, -0.24f, descending: false);
 
     private static float Crossing(float from, float to, float threshold, bool descending)
     {

@@ -85,8 +85,15 @@ func _run() -> void:
 	await create_timer(2.6).timeout
 	check(not ball.visible and "Попадание в зону" in status.text,
 		"recognized pose produces a reception result: " + status.text.replace("\n", " | "))
+	press(KEY_2)
+	await create_timer(0.5).timeout
 	press(KEY_SPACE)
-	await create_timer(0.2).timeout
+	await create_timer(3.65).timeout
+	check("ждём платформу" in status.text and ball.position.is_equal_approx(drill.get_node("Source").position),
+		"ball waits at source until a recognized pose is presented")
+	press(KEY_6)
+	await create_timer(0.7).timeout
+	check("Мяч в полёте" in status.text, "serve launches when the platform becomes valid")
 	press(KEY_3)
 	await create_timer(0.7).timeout
 	check(not ball.visible and "Отслеживание недоступно" in status.text, "tracking loss interrupts serve")

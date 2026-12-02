@@ -78,10 +78,12 @@ public partial class ServeDrill : Node3D
 
     public string Status => _trial.PausedForTracking ? "Пауза · верните кисти в поле зрения" : _trial.State switch
     {
+        ServeState.Countdown when _trial.WaitingForPlatform => "Сведите кисти перед собой · ждём платформу",
         ServeState.Countdown => $"Подача через {Mathf.CeilToInt(_trial.Countdown)} с",
         ServeState.Incoming => "Мяч в полёте",
         ServeState.Rebounded => "Контакт · мяч отбит",
         ServeState.Target => "Попадание в зону",
+        ServeState.Outside when !_trial.Landing.HasValue => "Контакт · отскок к игроку",
         ServeState.Outside => "Контакт · мяч вне зоны",
         ServeState.Miss => "Подача без контакта",
         ServeState.TrackingLost => "Попытка прервана · потерян трекинг",

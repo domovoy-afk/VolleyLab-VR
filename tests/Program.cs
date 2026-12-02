@@ -120,7 +120,13 @@ Require(flightTrial.State == ServeState.Countdown && flightTrial.Position == Ser
     "ball stays at the source during the first two seconds");
 for (int i = 0; i < 100; i++)
     flightTrial.Tick(1f / 60, true, null);
-Require(flightTrial.State == ServeState.Incoming, "ball starts after extended countdown");
+Require(flightTrial.WaitingForPlatform && flightTrial.Position == ServeTrial.Source,
+    "launch waits for a recognized platform after countdown");
+var receptionPose = ContactSurface.Create(new(0.24f, 1.28f, -0.6f), tiltedNormal, -Vector3.UnitZ);
+flightTrial.Tick(1f / 60, true, receptionPose with { Center = new(0, 1.5f, -0.1f) });
+Require(flightTrial.WaitingForPlatform, "serve does not aim too close to the player");
+flightTrial.Tick(1f / 60, true, receptionPose);
+Require(flightTrial.State == ServeState.Incoming, "ball starts when the player presents a platform");
 var frozen = flightTrial.Position;
 flightTrial.Tick(1f / 60, false, surface);
 Require(flightTrial.PausedForTracking && flightTrial.Position == frozen, "tracking interruption freezes incoming ball");
@@ -128,12 +134,15 @@ for (int i = 0; i < 25; i++)
     flightTrial.Tick(1f / 60, false, surface);
 Require(flightTrial.State == ServeState.TrackingLost && flightTrial.Landing is null, "tracking loss produces no result");
 Require(flightTrial.Start(1.59f, true), "new attempt after tracking loss");
-for (int i = 0; i < 330 && flightTrial.Active; i++)
-    flightTrial.Tick(1f / 60, true, null);
-Require(flightTrial.State == ServeState.Miss, "unrecognized platform cannot hit the ball");
+for (int i = 0; i < 210 && flightTrial.State == ServeState.Countdown; i++)
+    flightTrial.Tick(1f / 60, true, receptionPose);
+Require(flightTrial.State == ServeState.Incoming, "launch at the original platform");
+var removed = receptionPose with { Center = receptionPose.Center + Vector3.UnitX * 0.6f };
+for (int i = 0; i < 120 && flightTrial.Active; i++)
+    flightTrial.Tick(1f / 60, true, removed);
+Require(flightTrial.State == ServeState.Miss, "ball does not follow a platform moved after launch");
 
 Require(flightTrial.Start(1.59f, true), "start contact trial");
-var receptionPose = ContactSurface.Create(new(0, 1.25f, -0.45f), tiltedNormal, -Vector3.UnitZ);
 bool bounced = false;
 for (int i = 0; i < 420 && flightTrial.Active; i++)
 {
@@ -141,7 +150,7 @@ for (int i = 0; i < 420 && flightTrial.Active; i++)
     bounced |= flightTrial.State == ServeState.Rebounded;
 }
 Require(bounced && flightTrial.Landing.HasValue &&
-    flightTrial.State is ServeState.Target or ServeState.Outside, "recognized platform bounces and lands on the floor");
+    flightTrial.State is ServeState.Target or ServeState.Outside, "off-center platform at a different height bounces and lands on the floor");
 flightTrial.Reset();
 Require(flightTrial.State == ServeState.Ready && flightTrial.Landing is null, "reset clears the attempt");
 Console.WriteLine($"{passes} checks passed.");
