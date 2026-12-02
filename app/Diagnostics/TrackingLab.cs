@@ -1,0 +1,337 @@
+using System;
+using Godot;
+using VolleyLab.Calibration;
+using VolleyLab.Data;
+using VolleyLab.Tracking;
+using N = System.Numerics;
+
+namespace VolleyLab.Diagnostics;
+
+public partial class TrackingLab : Node3D
+{
+    private readonly HandFilter _leftFilter = new();
+    private readonly HandFilter _rightFilter = new();
+    private readonly CalibrationCapture _capture = new();
+    private readonly Vector3?[] _leftJoints = new Vector3?[OpenXrHands.JointCount];
+    private readonly Vector3?[] _rightJoints = new Vector3?[OpenXrHands.JointCount];
+    private XRCamera3D _head = null!;
+    private Camera3D _desktop = null!;
+    private HandDisplay _leftDisplay = null!;
+    private HandDisplay _rightDisplay = null!;
+    private Label3D _status = null!;
+    private Label3D[] _controls = null!;
+    private MeshInstance3D _platform = null!;
+    private StandardMaterial3D _platformMaterial = null!;
+    private OpenXRInterface? _xr;
+    private Profile[] _profiles = Array.Empty<Profile>();
+    private bool _simulated;
+    private bool _capturing;
+    private bool _replace;
+    private bool _logging;
+    private bool _focused;
+    private int _simulation = 1;
+    private int _gazeTarget = -1;
+    private bool _gazeActivated;
+    private float _gazeTime;
+    private float _stableTime;
+    private float _refresh;
+    private float _logTimer;
+    private float _captureDelay;
+    private string _message = "";
+
+    public override void _Ready()
+    {
+        _head = GetNode<XRCamera3D>("Origin/Head");
+        _desktop = GetNode<Camera3D>("Desktop");
+        var origin = GetNode<XROrigin3D>("Origin");
+        _status = GetNode<Label3D>("Panel/Status");
+        _controls = new[] { GetNode<Label3D>("Panel/Calibration"), GetNode<Label3D>("Panel/Log") };
+        _leftDisplay = new HandDisplay(origin);
+        _rightDisplay = new HandDisplay(origin);
+        _platform = GetNode<MeshInstance3D>("Origin/Platform");
+        _platformMaterial = (StandardMaterial3D)_platform.MaterialOverride;
+        _simulated = OS.HasFeature("pc") && Array.Exists(OS.GetCmdlineUserArgs(), arg => arg == "--simulate");
+        _xr = _simulated ? null : XRServer.FindInterface("OpenXR") as OpenXRInterface;
+        if (_xr is { } xr)
+        {
+            xr.SessionFocussed += OnFocused;
+            xr.SessionVisible += OnUnfocused;
+            xr.SessionStopping += OnUnfocused;
+            xr.PoseRecentered += ResetTracking;
+            if (!xr.IsInitialized())
+                xr.Initialize();
+            if (xr.IsInitialized())
+            {
+                GetViewport().UseXR = true;
+                _head.Current = true;
+                DisplayServer.WindowSetVsyncMode(DisplayServer.VSyncMode.Disabled);
+            }
+        }
+        if (!GetViewport().UseXR)
+            _desktop.Current = true;
+        _profiles = CalibrationStorage.Load(_simulated);
+        _controls[0].Text = "Калибровка";
+        _controls[1].Text = "Лог: выкл.";
+    }
+
+    public override void _ExitTree()
+    {
+        if (_xr is not { } xr)
+            return;
+        xr.SessionFocussed -= OnFocused;
+        xr.SessionVisible -= OnUnfocused;
+        xr.SessionStopping -= OnUnfocused;
+        xr.PoseRecentered -= ResetTracking;
+    }
+
+    private void OnFocused() => _focused = true;
+    private void OnUnfocused()
+    {
+        _focused = false;
+        ResetTracking();
+        _gazeTarget = -1;
+    }
+
+    private void ResetTracking()
+    {
+        _leftFilter.Reset();
+        _rightFilter.Reset();
+        _capture.Reset();
+        _stableTime = 0;
+    }
+
+    public override void _UnhandledKeyInput(InputEvent @event)
+    {
+        if (@event is not InputEventKey { Pressed: true, Echo: false } key || !_simulated)
+            return;
+        switch (key.Keycode)
+        {
+            case Key.Key1: _simulation = 1; break;
+            case Key.Key2: _simulation = 2; break;
+            case Key.Key3: _simulation = 3; break;
+            case Key.Key4: _simulation = 4; break;
+            case Key.Key5: _simulation = 5; break;
+            case Key.C: Activate(0); break;
+            case Key.L: Activate(1); break;
+        }
+    }
+
+    public override void _Process(double delta)
+    {
+        var seconds = (float)delta;
+        if (_focused)
+            UpdateGaze(seconds);
+        var leftRaw = ReadHand(true, _leftJoints);
+        var rightRaw = ReadHand(false, _rightJoints);
+        var left = _leftFilter.Update(leftRaw, seconds);
+        var right = _rightFilter.Update(rightRaw, seconds);
+        var head = _simulated ? _desktop.Position : _head.Position;
+        var rightAxis = _simulated ? Vector3.Right : _head.Basis.X with { Y = 0 };
+        rightAxis = rightAxis.LengthSquared() > 0.001f ? rightAxis.Normalized() : Vector3.Right;
+        var leftArm = ReadArm(true, left, head, rightAxis);
+        var rightArm = ReadArm(false, right, head, rightAxis);
+        var pose = PlatformDetector.Measure(left, right, leftArm, rightArm, OpenXrHands.ToNumerics(rightAxis));
+        bool smooth = pose.HasValue && !_leftFilter.MovingTooFast && !_rightFilter.MovingTooFast
+            && seconds > 0 && seconds <= 0.15f;
+        _stableTime = smooth ? _stableTime + seconds : 0;
+        bool stable = _stableTime >= 0.25f;
+        if (_capturing)
+            UpdateCapture(pose, stable, seconds);
+        var state = PlatformDetector.Evaluate(pose, _profiles, stable);
+        var color = state switch
+        {
+            PlatformState.Recognized => new Color("72f3a5"),
+            PlatformState.Adjust => new Color("ffd166"),
+            PlatformState.Separated => new Color("ff7282"),
+            _ => new Color("98a4b3")
+        };
+        _leftDisplay.Show(_leftJoints, left, leftArm, color);
+        _rightDisplay.Show(_rightJoints, right, rightArm, color);
+        DrawPlatform(pose, state, color);
+        _refresh += seconds;
+        if (_refresh >= 0.12f)
+        {
+            _refresh = 0;
+            UpdateStatus(pose, state, left, right, leftArm, rightArm, color);
+        }
+
+        if (_logging && (_logTimer += seconds) >= 1)
+        {
+            _logTimer = 0;
+            WriteLog(state, left.Source, right.Source, leftArm.Source, rightArm.Source);
+        }
+    }
+
+    private HandPose ReadHand(bool left, Vector3?[] joints)
+    {
+        if (!_simulated)
+        {
+            if (_focused)
+                return OpenXrHands.Read(left, joints);
+            Array.Clear(joints);
+            return default;
+        }
+
+        Array.Clear(joints);
+        if (_simulation == 4 || (_simulation == 3 && left))
+            return default;
+        float sign = left ? -1 : 1;
+        float gap = _simulation == 2 ? 0.19f : 0.035f;
+        float height = _simulation == 5 ? 1.19f : 1.34f;
+        var wrist = new Vector3(sign * gap, height, -0.52f);
+        joints[1] = wrist;
+        joints[0] = wrist + new Vector3(0, 0, -0.045f);
+        for (int i = 2; i < joints.Length; i++)
+        {
+            int finger = i < 6 ? 0 : 1 + (i - 6) / 5;
+            int segment = i < 6 ? i - 2 : (i - 6) % 5;
+            joints[i] = wrist + new Vector3(sign * (finger - 2) * 0.015f, 0,
+                -0.045f - segment * 0.017f);
+        }
+        var rotation = _simulation == 5 && left
+            ? N.Quaternion.CreateFromAxisAngle(N.Vector3.UnitZ, 1.2f) : N.Quaternion.Identity;
+        return new(OpenXrHands.ToNumerics(wrist), rotation, PoseSource.Simulated);
+    }
+
+    private ArmPose ReadArm(bool left, HandPose hand, Vector3 head, Vector3 right)
+    {
+        if (!_simulated)
+            return OpenXrHands.ReadArm(left, hand, head, right);
+        if (hand.Source == PoseSource.Unavailable)
+            return default;
+        return new(new N.Vector3(left ? -0.16f : 0.16f, 1.21f, -0.29f), PoseSource.Simulated);
+    }
+
+    private void DrawPlatform(PlatformPose? pose, PlatformState state, Color color)
+    {
+        _platform.Visible = pose.HasValue && state != PlatformState.Separated;
+        if (!_platform.Visible || pose is not { } measured)
+            return;
+        var normal = OpenXrHands.ToGodot(measured.Normal);
+        Vector3 tangent = normal.Cross(Vector3.Right).Normalized();
+        if (tangent.LengthSquared() < 0.01f)
+            tangent = normal.Cross(Vector3.Forward).Normalized();
+        _platform.Position = OpenXrHands.ToGodot(measured.Center) + normal * 0.012f;
+        _platform.Basis = new Basis(normal.Cross(tangent), normal, tangent);
+        _platformMaterial.AlbedoColor = new Color(color, 0.32f);
+    }
+
+    private void UpdateGaze(float seconds)
+    {
+        int hit = -1;
+        for (int i = 0; i < _controls.Length; i++)
+        {
+            var label = _controls[i];
+            var from = label.ToLocal(_head.GlobalPosition);
+            var to = label.ToLocal(_head.GlobalPosition - _head.GlobalBasis.Z);
+            if (MathF.Abs(to.Z - from.Z) < 0.0001f)
+                continue;
+            float distance = -from.Z / (to.Z - from.Z);
+            var point = from.Lerp(to, distance);
+            if (distance > 0 && MathF.Abs(point.X) < 0.24f && MathF.Abs(point.Y) < 0.1f)
+                hit = i;
+        }
+
+        if (hit != _gazeTarget)
+        {
+            _gazeTarget = hit;
+            _gazeTime = 0;
+            _gazeActivated = false;
+        }
+        if (hit >= 0 && !_gazeActivated && (_gazeTime += seconds) >= 1.1f)
+        {
+            Activate(hit);
+            _gazeActivated = true;
+        }
+        for (int i = 0; i < _controls.Length; i++)
+            _controls[i].Modulate = i == hit ? new Color("ffd166") : new Color("77d6ff");
+    }
+
+    private void Activate(int index)
+    {
+        if (index == 1)
+        {
+            _logging = !_logging;
+            _controls[1].Text = _logging ? "Лог: вкл." : "Лог: выкл.";
+            return;
+        }
+        if (_capturing)
+        {
+            _capturing = false;
+            _message = "Калибровка отменена";
+            return;
+        }
+        _replace = _profiles.Length == 3;
+        _capture.Reset();
+        _capturing = true;
+        _captureDelay = 0.7f;
+        _message = "";
+    }
+
+    private void UpdateCapture(PlatformPose? pose, bool stable, float seconds)
+    {
+        if ((_captureDelay -= seconds) > 0)
+            return;
+        var profile = _capture.Add(pose, stable, seconds);
+        if (profile is not { } complete)
+            return;
+
+        var next = _replace ? new[] { _profiles[1], _profiles[2], complete }
+            : new Profile[_profiles.Length + 1];
+        if (!_replace)
+        {
+            Array.Copy(_profiles, next, _profiles.Length);
+            next[^1] = complete;
+        }
+        _profiles = next;
+        _capturing = false;
+        _message = CalibrationStorage.Save(next, _simulated)
+            ? "Образец сохранён" : "Образец действует до выхода";
+    }
+
+    private void UpdateStatus(PlatformPose? p, PlatformState state, HandPose left, HandPose right,
+        ArmPose leftArm, ArmPose rightArm, Color color)
+    {
+        string mode = _simulated ? "СИМУЛЯЦИЯ | 1–5 позы · C захват · L лог" :
+            GetViewport().UseXR ? (_focused ? "OPENXR | наведите голову на команду" : "OPENXR | сессия без фокуса") :
+            "OPENXR недоступен | запустите с --simulate";
+        string label = state switch
+        {
+            PlatformState.Recognized => "Платформа распознана", PlatformState.Adjust => "Скорректируйте положение",
+            PlatformState.Separated => "Руки разъединены", _ => "Отслеживание недоступно"
+        };
+        float? distance = left.Source != PoseSource.Unavailable && right.Source != PoseSource.Unavailable
+            ? N.Vector3.Distance(left.Wrist, right.Wrist) : null;
+        string metrics = (distance is { } gap ? $"Запястья {gap * 100:F1} см" : "Запястья —") +
+            (p is { } measured ? $"   Наклон {Mathf.RadToDeg(measured.Pitch):F0}°" : "   Наклон —");
+        string capture = _capturing
+            ? $"Удерживайте платформу  {_capture.Progress:P0}" : $"Образцы {_profiles.Length}/3   {_message}";
+        _status.Modulate = color;
+        _status.Text = $"{mode}\n{label}\n{metrics}\n" +
+            $"Руки: {SourceLabel(left.Source)} / {SourceLabel(right.Source)}\n" +
+            $"Локти: {SourceLabel(leftArm.Source)} / {SourceLabel(rightArm.Source)}\n{capture}";
+    }
+
+    private static string SourceLabel(PoseSource source) => source switch
+    {
+        PoseSource.Optical => "Оптика", PoseSource.Controller => "Контроллер",
+        PoseSource.RuntimeBody => "XR тело", PoseSource.Estimated => "Оценка",
+        PoseSource.Simulated => "Симуляция", _ => "Нет данных"
+    };
+
+    private void WriteLog(PlatformState state, PoseSource left, PoseSource right, PoseSource leftArm, PoseSource rightArm)
+    {
+        var path = CalibrationStorage.DiagnosticPath("tracking-summary.log", _simulated);
+        var mode = FileAccess.FileExists(path) ? FileAccess.ModeFlags.ReadWrite : FileAccess.ModeFlags.Write;
+        using var file = FileAccess.Open(path, mode);
+        if (file is null || file.GetLength() >= 262144)
+        {
+            _logging = false;
+            _controls[1].Text = "Лог: выкл.";
+            _message = "Лог недоступен или заполнен";
+            return;
+        }
+        file.SeekEnd();
+        file.StoreLine($"{DateTimeOffset.Now:O}\t{(_simulated ? "SIM" : "XR")}\t{state}\t{left}\t{right}\t{leftArm}\t{rightArm}");
+    }
+}

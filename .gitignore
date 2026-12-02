@@ -17,3 +17,6 @@ obj/
 .env.*
 export_credentials.cfg
 .DS_Store
+
+/app/addons/godotopenxrvendors/
+/app/android/

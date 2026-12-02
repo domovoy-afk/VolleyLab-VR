@@ -1,0 +1,95 @@
+[gd_scene load_steps=9 format=3]
+
+[ext_resource type="Script" path="res://Diagnostics/TrackingLab.cs" id="1"]
+
+[sub_resource type="BoxMesh" id="FloorMesh"]
+size = Vector3(8, 0.08, 10)
+
+[sub_resource type="StandardMaterial3D" id="FloorMaterial"]
+albedo_color = Color(0.10, 0.18, 0.25, 1)
+roughness = 0.85
+
+[sub_resource type="BoxMesh" id="PanelMesh"]
+size = Vector3(2.05, 1.1, 0.035)
+
+[sub_resource type="StandardMaterial3D" id="PanelMaterial"]
+shading_mode = 0
+albedo_color = Color(0.038, 0.081, 0.131, 1)
+
+[sub_resource type="BoxMesh" id="PlatformMesh"]
+size = Vector3(0.21, 0.008, 0.26)
+
+[sub_resource type="StandardMaterial3D" id="PlatformMaterial"]
+transparency = 1
+shading_mode = 0
+albedo_color = Color(0.9, 0.7, 0.2, 0.32)
+
+[sub_resource type="BoxMesh" id="StripeMesh"]
+size = Vector3(3.2, 0.002, 0.025)
+
+[node name="TrackingLab" type="Node3D"]
+script = ExtResource("1")
+
+[node name="Origin" type="XROrigin3D" parent="."]
+
+[node name="Head" type="XRCamera3D" parent="Origin"]
+near = 0.05
+
+[node name="Platform" type="MeshInstance3D" parent="Origin"]
+visible = false
+cast_shadow = 0
+mesh = SubResource("PlatformMesh")
+material_override = SubResource("PlatformMaterial")
+
+[node name="Desktop" type="Camera3D" parent="."]
+position = Vector3(0, 1.59, 0.15)
+rotation = Vector3(-0.08, 0, 0)
+near = 0.05
+
+[node name="Floor" type="MeshInstance3D" parent="."]
+position = Vector3(0, -0.04, -1.5)
+mesh = SubResource("FloorMesh")
+material_override = SubResource("FloorMaterial")
+
+[node name="ReferenceLine" type="MeshInstance3D" parent="."]
+position = Vector3(0, 0.002, -1.3)
+mesh = SubResource("StripeMesh")
+
+[node name="Light" type="DirectionalLight3D" parent="."]
+rotation = Vector3(-0.9, -0.35, 0)
+light_color = Color(0.79, 0.87, 1, 1)
+light_energy = 0.65
+
+[node name="Panel" type="Node3D" parent="."]
+position = Vector3(0, 1.52, -2.0)
+
+[node name="Background" type="MeshInstance3D" parent="Panel"]
+mesh = SubResource("PanelMesh")
+material_override = SubResource("PanelMaterial")
+
+[node name="Title" type="Label3D" parent="Panel"]
+position = Vector3(0, 0.43, 0.023)
+text = "VOLLEYLAB  /  ДИАГНОСТИКА"
+pixel_size = 0.00165
+font_size = 43
+outline_size = 0
+modulate = Color(0.91, 0.97, 1, 1)
+
+[node name="Status" type="Label3D" parent="Panel"]
+position = Vector3(0, 0.05, 0.024)
+text = "Подготовка XR"
+pixel_size = 0.00165
+font_size = 33
+outline_size = 0
+
+[node name="Calibration" type="Label3D" parent="Panel"]
+position = Vector3(-0.43, -0.42, 0.024)
+pixel_size = 0.00165
+font_size = 38
+outline_size = 0
+
+[node name="Log" type="Label3D" parent="Panel"]
+position = Vector3(0.43, -0.42, 0.024)
+pixel_size = 0.00165
+font_size = 38
+outline_size = 0

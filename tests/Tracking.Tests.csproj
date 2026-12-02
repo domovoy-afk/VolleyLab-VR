@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../app/Tracking/TrackingFrame.cs" Link="TrackingFrame.cs" />
+    <Compile Include="../app/Calibration/PlatformDetector.cs" Link="PlatformDetector.cs" />
+  </ItemGroup>
+</Project>
