@@ -35,12 +35,15 @@ public static class TrackingMath
 public sealed class HandFilter
 {
     private HandPose _last;
+    private Vector3 _lastAcceptedWrist;
     private Vector3? _pendingJump;
+    public bool RejectedJump { get; private set; }
     public bool MovingTooFast { get; private set; }
 
     public HandPose Update(HandPose sample, float seconds)
     {
         MovingTooFast = false;
+        RejectedJump = false;
         if (sample.Source == PoseSource.Unavailable || !TrackingMath.IsFinite(sample.Wrist) ||
             !TrackingMath.IsRotation(sample.Rotation))
         {
@@ -52,22 +55,26 @@ public sealed class HandFilter
         {
             _pendingJump = null;
             _last = sample;
+            _lastAcceptedWrist = sample.Wrist;
             return sample;
         }
-        float distance = Vector3.Distance(_last.Wrist, sample.Wrist);
+        float distance = Vector3.Distance(_lastAcceptedWrist, sample.Wrist);
         MovingTooFast = distance > 0.24f || distance / seconds > 3.5f;
         if (distance > 0.24f)
         {
             if (_pendingJump is { } previous && Vector3.Distance(previous, sample.Wrist) < 0.025f)
             {
                 _last = sample;
+                _lastAcceptedWrist = sample.Wrist;
                 _pendingJump = null;
                 return _last;
             }
             _pendingJump = sample.Wrist;
+            RejectedJump = true;
             return _last;
         }
         _pendingJump = null;
+        _lastAcceptedWrist = sample.Wrist;
         float weight = 1 - MathF.Exp(-seconds / 0.045f);
         _last = new(Vector3.Lerp(_last.Wrist, sample.Wrist, weight),
             Quaternion.Slerp(_last.Rotation, sample.Rotation, weight), sample.Source);

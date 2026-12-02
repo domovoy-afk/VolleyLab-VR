@@ -12,6 +12,7 @@ public partial class TrackingLab : Node3D
     private readonly HandFilter _leftFilter = new();
     private readonly HandFilter _rightFilter = new();
     private readonly CalibrationCapture _capture = new();
+    private readonly PlatformFeedback _feedback = new();
     private readonly Vector3?[] _leftJoints = new Vector3?[OpenXrHands.JointCount];
     private readonly Vector3?[] _rightJoints = new Vector3?[OpenXrHands.JointCount];
     private XRCamera3D _head = null!;
@@ -35,6 +36,7 @@ public partial class TrackingLab : Node3D
     private float _gazeTime;
     private float _stableTime;
     private float _refresh;
+    private PlatformState _lastStatus;
     private float _logTimer;
     private float _captureDelay;
     private string _message = "";
@@ -97,6 +99,7 @@ public partial class TrackingLab : Node3D
         _leftFilter.Reset();
         _rightFilter.Reset();
         _capture.Reset();
+        _feedback.Reset();
         _stableTime = 0;
     }
 
@@ -137,7 +140,10 @@ public partial class TrackingLab : Node3D
         bool stable = _stableTime >= 0.25f;
         if (_capturing)
             UpdateCapture(pose, stable, seconds);
-        var state = PlatformDetector.Evaluate(pose, _profiles, stable);
+        bool reliable = !_leftFilter.RejectedJump && !_rightFilter.RejectedJump
+            && seconds > 0 && seconds <= 0.15f;
+        var measuredState = PlatformDetector.Evaluate(pose, _profiles, reliable);
+        var (state, visualPose) = _feedback.Update(pose, measuredState, seconds);
         var color = state switch
         {
             PlatformState.Recognized => new Color("72f3a5"),
@@ -147,10 +153,11 @@ public partial class TrackingLab : Node3D
         };
         _leftDisplay.Show(_leftJoints, left, leftArm, color);
         _rightDisplay.Show(_rightJoints, right, rightArm, color);
-        DrawPlatform(pose, state, color);
+        DrawPlatform(visualPose, state, color);
         _refresh += seconds;
-        if (_refresh >= 0.12f)
+        if (state != _lastStatus || _refresh >= 0.12f)
         {
+            _lastStatus = state;
             _refresh = 0;
             UpdateStatus(pose, state, left, right, leftArm, rightArm, color);
         }
@@ -213,7 +220,7 @@ public partial class TrackingLab : Node3D
             tangent = normal.Cross(Vector3.Forward).Normalized();
         _platform.Position = OpenXrHands.ToGodot(measured.Center) + normal * 0.012f;
         _platform.Basis = new Basis(normal.Cross(tangent), normal, tangent);
-        _platformMaterial.AlbedoColor = new Color(color, 0.32f);
+        _platformMaterial.AlbedoColor = new Color(color, state == PlatformState.Unavailable ? 0.12f : 0.32f);
     }
 
     private void UpdateGaze(float seconds)

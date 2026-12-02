@@ -32,7 +32,7 @@ Require(Measure(l with { Source = PoseSource.RuntimeHand }, default) is null,
     "unknown source does not mask tracking loss");
 Require(MathF.Abs(joined.Normal.Length() - 1) < 0.001f && joined.Normal.Y > 0 && joined.Pitch > 0 &&
     joined.LeftArm == PoseSource.Estimated && joined.RightArm == PoseSource.RuntimeBody, "surface and provenance");
-Require(PlatformDetector.Evaluate(joined, profiles, false) == PlatformState.Adjust, "unstable pose");
+Require(PlatformDetector.Evaluate(joined, profiles, false) == PlatformState.Adjust, "unreliable sample cannot be recognized");
 var rotated = Measure(l, r with { Rotation = Quaternion.CreateFromAxisAngle(Vector3.UnitX, 1.4f) })!.Value;
 Require(PlatformDetector.Evaluate(rotated, profiles, true) == PlatformState.Adjust, "wrist rotation matters");
 Require(PlatformDetector.Evaluate(rotated, new[] { profiles[0], Profile.From(rotated) }, true)
@@ -45,6 +45,40 @@ filter.Update(l, 0.016f);
 var jump = l with { Wrist = l.Wrist + Vector3.UnitX };
 Require(filter.Update(jump, 0.016f) != jump && filter.MovingTooFast, "single jump filtered");
 Require(filter.Update(jump, 0.016f) == jump, "stable pose after jump recovers");
+var movingLeft = l with { Wrist = l.Wrist + new Vector3(0, 0, -0.12f) };
+var movingRight = r with { Wrist = r.Wrist + new Vector3(0, 0, -0.12f) };
+var otherFilter = new HandFilter();
+filter.Reset();
+filter.Update(l, 0.016f);
+otherFilter.Update(r, 0.016f);
+var duringMotion = PlatformDetector.Measure(filter.Update(movingLeft, 0.016f),
+    otherFilter.Update(movingRight, 0.016f), le, re, Vector3.UnitX);
+Require(filter.MovingTooFast && !filter.RejectedJump &&
+    PlatformDetector.Evaluate(duringMotion, profiles, true) == PlatformState.Recognized,
+    "fast shared motion can still match the calibrated platform");
+filter.Update(movingLeft, 0.016f);
+Require(!filter.MovingTooFast, "speed is measured between accepted raw samples");
+
+var feedback = new PlatformFeedback();
+var apart = joined with { WristDistance = 0.24f };
+feedback.Update(joined, PlatformState.Recognized, 0.016f);
+var spike = feedback.Update(apart, PlatformState.Separated, 0.016f);
+Require(spike.State == PlatformState.Adjust && spike.VisualPose == joined, "brief separation avoids red flicker");
+Require(feedback.Update(joined, PlatformState.Recognized, 0.016f).State == PlatformState.Recognized,
+    "valid matching pose returns immediately");
+feedback.Update(apart, PlatformState.Separated, 0.05f);
+var sustained = feedback.Update(apart, PlatformState.Separated, 0.05f);
+Require(sustained is { State: PlatformState.Separated, VisualPose: null }, "sustained separation shows red");
+feedback.Update(joined, PlatformState.Recognized, 0.016f);
+var lost = feedback.Update(null, PlatformState.Unavailable, 0.016f);
+Require(lost.State == PlatformState.Unavailable && lost.VisualPose == joined,
+    "dropout disables recognition immediately and retains only visual context");
+Require(feedback.Update(null, PlatformState.Unavailable, 0.12f).VisualPose is null,
+    "visual pose disappears after a prolonged dropout");
+feedback.Update(joined, PlatformState.Recognized, 0.016f);
+Require(feedback.Update(null, PlatformState.Unavailable, float.NaN).VisualPose is null,
+    "invalid timing clears the visual pose");
+
 var capture = new CalibrationCapture();
 for (int i = 0; i < 10; i++)
     capture.Add(joined, true, 0.1f);

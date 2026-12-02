@@ -62,14 +62,14 @@ public static class PlatformDetector
             right is PoseSource.Optical or PoseSource.RuntimeHand;
     }
 
-    public static PlatformState Evaluate(PlatformPose? pose, ReadOnlySpan<Profile> profiles, bool stable)
+    public static PlatformState Evaluate(PlatformPose? pose, ReadOnlySpan<Profile> profiles, bool reliable)
     {
         if (pose is not { } p)
             return PlatformState.Unavailable;
+        if (!reliable)
+            return PlatformState.Adjust;
         if (p.WristDistance > 0.19f)
             return PlatformState.Separated;
-        if (!stable)
-            return PlatformState.Adjust;
         foreach (var profile in profiles)
         {
             if (profile.IsValid && MathF.Abs(p.WristDistance - profile.WristDistance) <= 0.06f &&
@@ -79,6 +79,56 @@ public static class PlatformDetector
                 return PlatformState.Recognized;
         }
         return PlatformState.Adjust;
+    }
+}
+
+public sealed class PlatformFeedback
+{
+    private PlatformPose? _lastVisiblePose;
+    private float _lossSeconds;
+    private float _separatedSeconds;
+
+    public (PlatformState State, PlatformPose? VisualPose) Update(
+        PlatformPose? pose, PlatformState measuredState, float seconds)
+    {
+        if (!float.IsFinite(seconds) || seconds <= 0 || seconds > 0.15f)
+        {
+            Reset();
+            return (PlatformState.Unavailable, null);
+        }
+
+        if (measuredState == PlatformState.Unavailable || pose is null)
+        {
+            _separatedSeconds = 0;
+            _lossSeconds += seconds;
+            if (_lossSeconds >= 0.12f)
+                _lastVisiblePose = null;
+            // The retained pose is only a gray visual reference during a brief dropout.
+            return (PlatformState.Unavailable, _lastVisiblePose);
+        }
+
+        _lossSeconds = 0;
+        if (measuredState == PlatformState.Separated)
+        {
+            _separatedSeconds += seconds;
+            if (_separatedSeconds >= 0.09f)
+            {
+                _lastVisiblePose = null;
+                return (PlatformState.Separated, null);
+            }
+            return (PlatformState.Adjust, _lastVisiblePose);
+        }
+
+        _separatedSeconds = 0;
+        _lastVisiblePose = pose;
+        return (measuredState, pose);
+    }
+
+    public void Reset()
+    {
+        _lastVisiblePose = null;
+        _lossSeconds = 0;
+        _separatedSeconds = 0;
     }
 }
 
