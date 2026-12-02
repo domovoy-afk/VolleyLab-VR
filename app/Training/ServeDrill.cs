@@ -22,11 +22,12 @@ public partial class ServeDrill : Node3D
         _landing = GetNode<MeshInstance3D>("Landing");
         GetNode<Node3D>("Target").Position = OpenXrHands.ToGodot(ServeTrial.TargetCenter);
         GetNode<Node3D>("Source").Position = OpenXrHands.ToGodot(ServeTrial.Source);
-        SetActive(false);
+        SetActive(false, Vector3.Zero);
     }
 
-    public void SetActive(bool enabled)
+    public void SetActive(bool enabled, Vector3 startPosition)
     {
+        Position = startPosition with { Y = 0 };
         Clear();
         Visible = enabled;
         SetPhysicsProcess(enabled);
@@ -46,7 +47,7 @@ public partial class ServeDrill : Node3D
         _trackingAvailable = trackingAvailable;
         _sampleAge = 0;
         _surface = recognized is { } pose
-            ? ContactSurface.Create(pose.Center + pose.Normal * 0.012f, pose.Normal, pose.Forward)
+            ? ContactSurface.Create(pose.Center - OpenXrHands.ToNumerics(Position) + pose.Normal * 0.012f, pose.Normal, pose.Forward)
             : null;
     }
 

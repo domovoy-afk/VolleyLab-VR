@@ -8,8 +8,9 @@ public enum ServeState { Ready, Countdown, Incoming, Rebounded, Target, Outside,
 public sealed class ServeTrial
 {
     public const float BallRadius = 0.105f;
+    public const float PreparationSeconds = 3.25f;
     public const float TargetRadius = 0.9f;
-    public static readonly Vector3 Source = new(0, 2.15f, -4.15f);
+    public static readonly Vector3 Source = new(0, 2.15f, -4.95f);
     public static readonly Vector3 TargetCenter = new(0, 0, -3.3f);
     private static readonly Vector3 Gravity = new(0, -9.81f, 0);
 
@@ -32,11 +33,11 @@ public sealed class ServeTrial
 
         Position = Source;
         Landing = null;
-        _countdown = 1.25f;
+        _countdown = PreparationSeconds;
         _lostTime = 0;
         _previous = null;
         var reception = new Vector3(0, Math.Clamp(headHeight - 0.46f, 0.63f, 1.40f), -0.48f);
-        const float flight = 1.03f;
+        const float flight = 1.25f;
         _velocity = (reception - Source - Gravity * (0.5f * flight * flight)) / flight;
         State = ServeState.Countdown;
         return true;

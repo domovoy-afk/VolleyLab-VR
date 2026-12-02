@@ -45,6 +45,8 @@ public partial class TrackingLab : Node3D
     private float _logTimer;
     private float _captureDelay;
     private string _message = "";
+    private Vector3 HeadPosition => _simulated ? _desktop.Position : _head.Position;
+    private Vector3 StandingPosition => HeadPosition with { Y = 0 };
 
     public override void _Ready()
     {
@@ -141,7 +143,7 @@ public partial class TrackingLab : Node3D
         var rightRaw = ReadHand(false, _rightJoints);
         var left = _leftFilter.Update(leftRaw, seconds);
         var right = _rightFilter.Update(rightRaw, seconds);
-        var head = _simulated ? _desktop.Position : _head.Position;
+        var head = HeadPosition;
         var rightAxis = _simulated ? Vector3.Right : _head.Basis.X with { Y = 0 };
         rightAxis = rightAxis.LengthSquared() > 0.001f ? rightAxis.Normalized() : Vector3.Right;
         var leftArm = ReadArm(true, left, head, rightAxis);
@@ -201,7 +203,7 @@ public partial class TrackingLab : Node3D
         float sign = left ? -1 : 1;
         float gap = _simulation == 2 ? 0.19f : 0.035f;
         float height = _simulation is 5 or 6 ? 1.19f : 1.34f;
-        var wrist = new Vector3(sign * gap, height, -0.52f);
+        var wrist = StandingPosition + new Vector3(sign * gap, height, -0.52f);
         joints[1] = wrist;
         joints[0] = wrist + new Vector3(0, 0, -0.045f);
         for (int i = 2; i < joints.Length; i++)
@@ -222,7 +224,8 @@ public partial class TrackingLab : Node3D
             return OpenXrHands.ReadArm(left, hand, head, right);
         if (hand.Source == PoseSource.Unavailable)
             return default;
-        return new(new N.Vector3(left ? -0.16f : 0.16f, _simulation == 6 ? 1.35f : 1.21f, -0.29f), PoseSource.Simulated);
+        var elbow = StandingPosition + new Vector3(left ? -0.16f : 0.16f, _simulation == 6 ? 1.35f : 1.21f, -0.29f);
+        return new(OpenXrHands.ToNumerics(elbow), PoseSource.Simulated);
     }
 
     private void DrawPlatform(PlatformPose? pose, PlatformState state, Color color)
@@ -282,7 +285,7 @@ public partial class TrackingLab : Node3D
             if (index == 1)
                 _drill.Clear();
             else if (_profiles.Length > 0)
-                _drill.Serve(_simulated ? _desktop.Position.Y : _head.Position.Y);
+                _drill.Serve(HeadPosition.Y);
             return;
         }
 
@@ -310,8 +313,9 @@ public partial class TrackingLab : Node3D
         _training = enabled;
         _capturing = false;
         _capture.Reset();
-        _drill.SetActive(enabled);
-        _panel.Position = enabled ? new Vector3(-1.25f, 1.70f, -2.65f) : new Vector3(0, 1.52f, -2);
+        var origin = enabled ? StandingPosition : Vector3.Zero;
+        _drill.SetActive(enabled, origin);
+        _panel.Position = enabled ? origin + new Vector3(-1.25f, 1.70f, -2.65f) : new Vector3(0, 1.52f, -2);
         _title.Text = enabled ? "VOLLEYLAB  /  ПЛОЩАДКА" : "VOLLEYLAB  /  ДИАГНОСТИКА";
         _controls[0].Text = enabled ? "Подать" : "Калибровка";
         _controls[1].Text = enabled ? "Сброс" : (_logging ? "Лог: вкл." : "Лог: выкл.");

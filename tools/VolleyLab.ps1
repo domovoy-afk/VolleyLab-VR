@@ -59,7 +59,7 @@ try {
                 Assert-Exit 'Debug signing key generation'
             }
             New-Item -ItemType Directory -Force artifacts | Out-Null
-            $apk = Join-Path $root "artifacts/VolleyLab-VR-0.2.0-Quest-debug-$([guid]::NewGuid().ToString('N').Substring(0,8)).apk"
+            $apk = Join-Path $root "artifacts/VolleyLab-VR-0.2.1-Quest-debug-$([guid]::NewGuid().ToString('N').Substring(0,8)).apk"
             $options = @('--headless', '--path', $app, '--xr-mode', 'off')
             if (-not (Test-Path -LiteralPath "$app/android/build/gradlew.bat")) {
                 $options += '--install-android-build-template'

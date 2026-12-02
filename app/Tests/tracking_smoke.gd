@@ -64,13 +64,19 @@ func _run() -> void:
 	check("Образцы 2/3" in status.text, "reception pose calibrated")
 	var drill: Node3D = lab.get_node("Origin/ServeDrill")
 	var ball: MeshInstance3D = drill.get_node("Ball")
+	var desktop: Camera3D = lab.get_node("Desktop")
+	desktop.position += Vector3(0.4, 0, 0.65)
 	press(KEY_T)
 	await create_timer(0.3).timeout
 	check(drill.visible and "Выберите «Подать»" in status.text and not ball.visible, "practice opens idle")
+	check(drill.position.is_equal_approx(Vector3(desktop.position.x, 0, desktop.position.z)),
+		"practice anchors to the offset standing position")
 	press(KEY_SPACE)
 	await create_timer(0.3).timeout
 	check(ball.visible and "Подача через" in status.text, "manual serve starts countdown")
-	await create_timer(1.4).timeout
+	await create_timer(1.8).timeout
+	check(ball.visible and "Подача через" in status.text, "extra preparation time before launch")
+	await create_timer(1.45).timeout
 	check(ball.visible and "Мяч в полёте" in status.text, "ball follows serve in scene")
 	var practice_capture := OS.get_environment("VOLLEYLAB_PRACTICE_CAPTURE")
 	if not practice_capture.is_empty() and DisplayServer.get_name() != "headless":

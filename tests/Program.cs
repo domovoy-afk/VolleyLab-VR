@@ -112,8 +112,15 @@ Require(ServeTrial.IsInTarget(ServeTrial.TargetCenter) &&
 var flightTrial = new ServeTrial();
 Require(!flightTrial.Start(1.59f, false) && flightTrial.Start(1.59f, true) &&
     !flightTrial.Start(1.59f, true), "serve waits for tracking and prevents duplicate starts");
-for (int i = 0; i < 90; i++)
+Require(flightTrial.Countdown == 3.25f && MathF.Abs(flightTrial.Position.Z + 4.95f) < 0.001f,
+    "serve starts farther away with 3.25 seconds to prepare");
+for (int i = 0; i < 120; i++)
     flightTrial.Tick(1f / 60, true, null);
+Require(flightTrial.State == ServeState.Countdown && flightTrial.Position == ServeTrial.Source,
+    "ball stays at the source during the first two seconds");
+for (int i = 0; i < 100; i++)
+    flightTrial.Tick(1f / 60, true, null);
+Require(flightTrial.State == ServeState.Incoming, "ball starts after extended countdown");
 var frozen = flightTrial.Position;
 flightTrial.Tick(1f / 60, false, surface);
 Require(flightTrial.PausedForTracking && flightTrial.Position == frozen, "tracking interruption freezes incoming ball");
@@ -121,14 +128,14 @@ for (int i = 0; i < 25; i++)
     flightTrial.Tick(1f / 60, false, surface);
 Require(flightTrial.State == ServeState.TrackingLost && flightTrial.Landing is null, "tracking loss produces no result");
 Require(flightTrial.Start(1.59f, true), "new attempt after tracking loss");
-for (int i = 0; i < 240 && flightTrial.Active; i++)
+for (int i = 0; i < 330 && flightTrial.Active; i++)
     flightTrial.Tick(1f / 60, true, null);
 Require(flightTrial.State == ServeState.Miss, "unrecognized platform cannot hit the ball");
 
 Require(flightTrial.Start(1.59f, true), "start contact trial");
 var receptionPose = ContactSurface.Create(new(0, 1.25f, -0.45f), tiltedNormal, -Vector3.UnitZ);
 bool bounced = false;
-for (int i = 0; i < 300 && flightTrial.Active; i++)
+for (int i = 0; i < 420 && flightTrial.Active; i++)
 {
     flightTrial.Tick(1f / 60, true, receptionPose);
     bounced |= flightTrial.State == ServeState.Rebounded;
