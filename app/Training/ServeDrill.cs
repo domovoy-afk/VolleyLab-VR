@@ -1,0 +1,89 @@
+using Godot;
+using VolleyLab.BallPhysics;
+using VolleyLab.Calibration;
+using VolleyLab.Tracking;
+
+namespace VolleyLab.Training;
+
+public partial class ServeDrill : Node3D
+{
+    private readonly ServeTrial _trial = new();
+    private MeshInstance3D _ball = null!;
+    private MeshInstance3D _shadow = null!;
+    private MeshInstance3D _landing = null!;
+    private ContactSurface? _surface;
+    private bool _trackingAvailable;
+    private float _sampleAge;
+
+    public override void _Ready()
+    {
+        _ball = GetNode<MeshInstance3D>("Ball");
+        _shadow = GetNode<MeshInstance3D>("BallShadow");
+        _landing = GetNode<MeshInstance3D>("Landing");
+        GetNode<Node3D>("Target").Position = OpenXrHands.ToGodot(ServeTrial.TargetCenter);
+        GetNode<Node3D>("Source").Position = OpenXrHands.ToGodot(ServeTrial.Source);
+        SetActive(false);
+    }
+
+    public void SetActive(bool enabled)
+    {
+        Clear();
+        Visible = enabled;
+        SetPhysicsProcess(enabled);
+    }
+
+    public void Clear()
+    {
+        _trial.Reset();
+        _surface = null;
+        _trackingAvailable = false;
+        _sampleAge = 0;
+        Draw();
+    }
+
+    public void Sample(PlatformPose? recognized, bool trackingAvailable)
+    {
+        _trackingAvailable = trackingAvailable;
+        _sampleAge = 0;
+        _surface = recognized is { } pose
+            ? ContactSurface.Create(pose.Center + pose.Normal * 0.012f, pose.Normal, pose.Forward)
+            : null;
+    }
+
+    public bool Serve(float headHeight) => _trial.Start(headHeight, Fresh);
+
+    private bool Fresh => _trackingAvailable && _sampleAge <= 0.06f;
+
+    public override void _PhysicsProcess(double delta)
+    {
+        _sampleAge += (float)delta;
+        _trial.Tick((float)delta, Fresh, Fresh ? _surface : null);
+        Draw();
+    }
+
+    private void Draw()
+    {
+        _ball.Visible = _trial.Active;
+        _shadow.Visible = _ball.Visible;
+        if (_ball.Visible)
+        {
+            _ball.Position = OpenXrHands.ToGodot(_trial.Position);
+            _shadow.Position = new Vector3(_ball.Position.X, 0.008f, _ball.Position.Z);
+        }
+        _landing.Visible = _trial.Landing.HasValue && _trial.State is ServeState.Target or ServeState.Outside;
+        if (_landing.Visible && _trial.Landing is { } point)
+            _landing.Position = new Vector3(point.X, 0.018f, point.Z);
+    }
+
+    public string Status => _trial.PausedForTracking ? "Пауза · верните кисти в поле зрения" : _trial.State switch
+    {
+        ServeState.Countdown => $"Подача через {Mathf.CeilToInt(_trial.Countdown)} с",
+        ServeState.Incoming => "Мяч в полёте",
+        ServeState.Rebounded => "Контакт · мяч отбит",
+        ServeState.Target => "Попадание в зону",
+        ServeState.Outside => "Контакт · мяч вне зоны",
+        ServeState.Miss => "Подача без контакта",
+        ServeState.TrackingLost => "Попытка прервана · потерян трекинг",
+        _ => "Выберите «Подать»"
+    };
+}

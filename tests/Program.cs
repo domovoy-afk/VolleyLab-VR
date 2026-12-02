@@ -1,6 +1,7 @@
 using System;
 using System.Numerics;
 using VolleyLab.Calibration;
+using VolleyLab.BallPhysics;
 using VolleyLab.Tracking;
 
 var l = new HandPose(new(-0.03f, 1.4f, -0.5f), Quaternion.Identity, PoseSource.Optical);
@@ -88,4 +89,52 @@ for (int i = 0; i < 16; i++)
     result = capture.Add(joined, true, 0.1f);
 Require(result is { IsValid: true }, "capture completes from continuous valid data");
 Require(!new Profile(0.5f, 1, 0, Quaternion.Identity).IsValid, "bad persisted profile rejected");
+var surface = ContactSurface.Create(new Vector3(0, 1, 0), Vector3.UnitY, -Vector3.UnitZ);
+Require(PlatformContact.TrySweep(new(0, 2, 0), new(0, 0, 0), surface, Vector3.Zero, 0.1f, out var face) &&
+    MathF.Abs(face.Fraction - 0.45f) < 0.001f && face.Normal.Y > 0.99f, "fast swept contact with platform");
+Require(!PlatformContact.TrySweep(new(0, 0, 0), new(0, 2, 0), surface, Vector3.Zero, 0.1f, out _),
+    "underside does not cause contact");
+Require(!PlatformContact.TrySweep(new(0.19f, 2, 0.21f), new(0.19f, 0, 0.21f), surface, Vector3.Zero, 0.1f, out _),
+    "outside corner misses even inside expanded rectangle bounds");
+Require(PlatformContact.TrySweep(new(0.16f, 2, 0), new(0.16f, 0, 0), surface, Vector3.Zero, 0.1f, out var edge) &&
+    edge.Normal.X > 0.4f && edge.Normal.Y > 0.4f, "grazing sphere deflects on the platform edge");
+Require(PlatformContact.TrySweep(new(0, 1.4f, 0), new(0, 1.3f, 0), surface with { Center = new(0, 1.25f, 0) },
+    new(0, 0.25f, 0), 0.1f, out _), "sweep includes platform translation");
+var bounce = PlatformContact.Bounce(new(1, -4, 0), Vector3.UnitY, Vector3.Zero);
+Require(bounce.Y > 0 && bounce.Length() < new Vector3(1, -4, 0).Length(), "stationary platform dissipates energy");
+var tiltedNormal = Vector3.Normalize(new Vector3(0, 1, -0.62f));
+Require(PlatformContact.Bounce(new(0, -4, 3), tiltedNormal, Vector3.Zero).Z < 0 &&
+    PlatformContact.Bounce(new(0, -4, 0), Vector3.UnitY, Vector3.UnitY).Y > bounce.Y,
+    "tilt redirects ball and rising platform contributes velocity");
+Require(ServeTrial.IsInTarget(ServeTrial.TargetCenter) &&
+    !ServeTrial.IsInTarget(ServeTrial.TargetCenter + Vector3.UnitX), "target checks floor distance");
+
+var flightTrial = new ServeTrial();
+Require(!flightTrial.Start(1.59f, false) && flightTrial.Start(1.59f, true) &&
+    !flightTrial.Start(1.59f, true), "serve waits for tracking and prevents duplicate starts");
+for (int i = 0; i < 90; i++)
+    flightTrial.Tick(1f / 60, true, null);
+var frozen = flightTrial.Position;
+flightTrial.Tick(1f / 60, false, surface);
+Require(flightTrial.PausedForTracking && flightTrial.Position == frozen, "tracking interruption freezes incoming ball");
+for (int i = 0; i < 25; i++)
+    flightTrial.Tick(1f / 60, false, surface);
+Require(flightTrial.State == ServeState.TrackingLost && flightTrial.Landing is null, "tracking loss produces no result");
+Require(flightTrial.Start(1.59f, true), "new attempt after tracking loss");
+for (int i = 0; i < 240 && flightTrial.Active; i++)
+    flightTrial.Tick(1f / 60, true, null);
+Require(flightTrial.State == ServeState.Miss, "unrecognized platform cannot hit the ball");
+
+Require(flightTrial.Start(1.59f, true), "start contact trial");
+var receptionPose = ContactSurface.Create(new(0, 1.25f, -0.45f), tiltedNormal, -Vector3.UnitZ);
+bool bounced = false;
+for (int i = 0; i < 300 && flightTrial.Active; i++)
+{
+    flightTrial.Tick(1f / 60, true, receptionPose);
+    bounced |= flightTrial.State == ServeState.Rebounded;
+}
+Require(bounced && flightTrial.Landing.HasValue &&
+    flightTrial.State is ServeState.Target or ServeState.Outside, "recognized platform bounces and lands on the floor");
+flightTrial.Reset();
+Require(flightTrial.State == ServeState.Ready && flightTrial.Landing is null, "reset clears the attempt");
 Console.WriteLine($"{passes} checks passed.");

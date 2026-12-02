@@ -1,0 +1,98 @@
+[gd_scene load_steps=12 format=3]
+
+[ext_resource type="Script" path="res://Training/ServeDrill.cs" id="1"]
+
+[sub_resource type="Shader" id="BallShader"]
+code = "shader_type spatial;
+render_mode cull_back, diffuse_burley;
+void fragment() {
+    float band = step(0.52, cos((UV.x + 0.16 * sin(UV.y * 6.283)) * 18.85));
+    ALBEDO = mix(vec3(0.94, 0.95, 1.0), vec3(1.0, 0.35, 0.035), band);
+    ROUGHNESS = 0.57;
+    EMISSION = ALBEDO * 0.28;
+}"
+
+[sub_resource type="ShaderMaterial" id="BallMaterial"]
+shader = SubResource("BallShader")
+
+[sub_resource type="SphereMesh" id="BallMesh"]
+material = SubResource("BallMaterial")
+radius = 0.105
+height = 0.21
+radial_segments = 24
+rings = 12
+
+[sub_resource type="StandardMaterial3D" id="TargetMaterial"]
+shading_mode = 0
+albedo_color = Color(0.1, 0.78, 0.61, 1)
+
+[sub_resource type="TorusMesh" id="TargetMesh"]
+material = SubResource("TargetMaterial")
+inner_radius = 0.86
+outer_radius = 0.9
+rings = 40
+ring_segments = 6
+
+[sub_resource type="StandardMaterial3D" id="SourceMaterial"]
+shading_mode = 0
+albedo_color = Color(1, 0.6, 0.21, 1)
+
+[sub_resource type="TorusMesh" id="SourceMesh"]
+material = SubResource("SourceMaterial")
+inner_radius = 0.145
+outer_radius = 0.168
+rings = 24
+ring_segments = 6
+
+[sub_resource type="StandardMaterial3D" id="ShadowMaterial"]
+shading_mode = 0
+transparency = 1
+albedo_color = Color(0.009, 0.02, 0.03, 0.55)
+
+[sub_resource type="CylinderMesh" id="ShadowMesh"]
+material = SubResource("ShadowMaterial")
+top_radius = 0.11
+bottom_radius = 0.11
+height = 0.002
+radial_segments = 16
+rings = 1
+
+[sub_resource type="CylinderMesh" id="LandingMesh"]
+material = SubResource("SourceMaterial")
+top_radius = 0.08
+bottom_radius = 0.08
+height = 0.008
+radial_segments = 16
+rings = 1
+
+[node name="ServeDrill" type="Node3D"]
+script = ExtResource("1")
+
+[node name="Target" type="Node3D" parent="."]
+
+[node name="Ring" type="MeshInstance3D" parent="Target"]
+position = Vector3(0, 0.042, 0)
+cast_shadow = 0
+mesh = SubResource("TargetMesh")
+
+[node name="Source" type="Node3D" parent="."]
+
+[node name="Ring" type="MeshInstance3D" parent="Source"]
+rotation = Vector3(1.5707963, 0, 0)
+cast_shadow = 0
+mesh = SubResource("SourceMesh")
+
+[node name="Ball" type="MeshInstance3D" parent="."]
+visible = false
+cast_shadow = 0
+mesh = SubResource("BallMesh")
+
+[node name="BallShadow" type="MeshInstance3D" parent="."]
+visible = false
+cast_shadow = 0
+mesh = SubResource("ShadowMesh")
+
+[node name="Landing" type="MeshInstance3D" parent="."]
+visible = false
+cast_shadow = 0
+mesh = SubResource("LandingMesh")

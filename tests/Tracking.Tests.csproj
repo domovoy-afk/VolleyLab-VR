@@ -6,6 +6,8 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../app/Tracking/TrackingFrame.cs" Link="TrackingFrame.cs" />
+    <Compile Include="../app/BallPhysics/PlatformContact.cs" Link="PlatformContact.cs" />
+    <Compile Include="../app/BallPhysics/ServeTrial.cs" Link="ServeTrial.cs" />
     <Compile Include="../app/Calibration/PlatformDetector.cs" Link="PlatformDetector.cs" />
   </ItemGroup>
 </Project>

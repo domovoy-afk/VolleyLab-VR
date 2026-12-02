@@ -3,6 +3,7 @@ using Godot;
 using VolleyLab.Calibration;
 using VolleyLab.Data;
 using VolleyLab.Tracking;
+using VolleyLab.Training;
 using N = System.Numerics;
 
 namespace VolleyLab.Diagnostics;
@@ -20,6 +21,10 @@ public partial class TrackingLab : Node3D
     private HandDisplay _leftDisplay = null!;
     private HandDisplay _rightDisplay = null!;
     private Label3D _status = null!;
+    private Label3D _title = null!;
+    private Node3D _panel = null!;
+    private ServeDrill _drill = null!;
+    private bool _training;
     private Label3D[] _controls = null!;
     private MeshInstance3D _platform = null!;
     private StandardMaterial3D _platformMaterial = null!;
@@ -46,8 +51,12 @@ public partial class TrackingLab : Node3D
         _head = GetNode<XRCamera3D>("Origin/Head");
         _desktop = GetNode<Camera3D>("Desktop");
         var origin = GetNode<XROrigin3D>("Origin");
-        _status = GetNode<Label3D>("Panel/Status");
-        _controls = new[] { GetNode<Label3D>("Panel/Calibration"), GetNode<Label3D>("Panel/Log") };
+        _panel = GetNode<Node3D>("Panel");
+        _status = _panel.GetNode<Label3D>("Status");
+        _title = _panel.GetNode<Label3D>("Title");
+        _controls = new[] { _panel.GetNode<Label3D>("Calibration"), _panel.GetNode<Label3D>("Log"),
+            _panel.GetNode<Label3D>("Mode") };
+        _drill = origin.GetNode<ServeDrill>("ServeDrill");
         _leftDisplay = new HandDisplay(origin);
         _rightDisplay = new HandDisplay(origin);
         _platform = GetNode<MeshInstance3D>("Origin/Platform");
@@ -100,6 +109,7 @@ public partial class TrackingLab : Node3D
         _rightFilter.Reset();
         _capture.Reset();
         _feedback.Reset();
+        _drill.Clear();
         _stableTime = 0;
     }
 
@@ -116,6 +126,9 @@ public partial class TrackingLab : Node3D
             case Key.Key5: _simulation = 5; break;
             case Key.C: Activate(0); break;
             case Key.L: Activate(1); break;
+            case Key.T: Activate(2); break;
+            case Key.Space when _training: Activate(0); break;
+            case Key.Key6: _simulation = 6; break;
         }
     }
 
@@ -143,6 +156,9 @@ public partial class TrackingLab : Node3D
         bool reliable = !_leftFilter.RejectedJump && !_rightFilter.RejectedJump
             && seconds > 0 && seconds <= 0.15f;
         var measuredState = PlatformDetector.Evaluate(pose, _profiles, reliable);
+        bool trackingAvailable = pose.HasValue && reliable;
+        if (_training)
+            _drill.Sample(measuredState == PlatformState.Recognized ? pose : null, trackingAvailable);
         var (state, visualPose) = _feedback.Update(pose, measuredState, seconds);
         var color = state switch
         {
@@ -184,7 +200,7 @@ public partial class TrackingLab : Node3D
             return default;
         float sign = left ? -1 : 1;
         float gap = _simulation == 2 ? 0.19f : 0.035f;
-        float height = _simulation == 5 ? 1.19f : 1.34f;
+        float height = _simulation is 5 or 6 ? 1.19f : 1.34f;
         var wrist = new Vector3(sign * gap, height, -0.52f);
         joints[1] = wrist;
         joints[0] = wrist + new Vector3(0, 0, -0.045f);
@@ -206,7 +222,7 @@ public partial class TrackingLab : Node3D
             return OpenXrHands.ReadArm(left, hand, head, right);
         if (hand.Source == PoseSource.Unavailable)
             return default;
-        return new(new N.Vector3(left ? -0.16f : 0.16f, 1.21f, -0.29f), PoseSource.Simulated);
+        return new(new N.Vector3(left ? -0.16f : 0.16f, _simulation == 6 ? 1.35f : 1.21f, -0.29f), PoseSource.Simulated);
     }
 
     private void DrawPlatform(PlatformPose? pose, PlatformState state, Color color)
@@ -215,11 +231,10 @@ public partial class TrackingLab : Node3D
         if (!_platform.Visible || pose is not { } measured)
             return;
         var normal = OpenXrHands.ToGodot(measured.Normal);
-        Vector3 tangent = normal.Cross(Vector3.Right).Normalized();
-        if (tangent.LengthSquared() < 0.01f)
-            tangent = normal.Cross(Vector3.Forward).Normalized();
+        var forward = OpenXrHands.ToGodot(measured.Forward);
+        var tangent = (forward - normal * forward.Dot(normal)).Normalized();
         _platform.Position = OpenXrHands.ToGodot(measured.Center) + normal * 0.012f;
-        _platform.Basis = new Basis(normal.Cross(tangent), normal, tangent);
+        _platform.Basis = new Basis(tangent.Cross(normal), normal, -tangent);
         _platformMaterial.AlbedoColor = new Color(color, state == PlatformState.Unavailable ? 0.12f : 0.32f);
     }
 
@@ -256,6 +271,21 @@ public partial class TrackingLab : Node3D
 
     private void Activate(int index)
     {
+        if (index == 2)
+        {
+            SetTraining(!_training);
+            return;
+        }
+
+        if (_training)
+        {
+            if (index == 1)
+                _drill.Clear();
+            else if (_profiles.Length > 0)
+                _drill.Serve(_simulated ? _desktop.Position.Y : _head.Position.Y);
+            return;
+        }
+
         if (index == 1)
         {
             _logging = !_logging;
@@ -273,6 +303,21 @@ public partial class TrackingLab : Node3D
         _capturing = true;
         _captureDelay = 0.7f;
         _message = "";
+    }
+
+    private void SetTraining(bool enabled)
+    {
+        _training = enabled;
+        _capturing = false;
+        _capture.Reset();
+        _drill.SetActive(enabled);
+        _panel.Position = enabled ? new Vector3(-1.25f, 1.70f, -2.65f) : new Vector3(0, 1.52f, -2);
+        _title.Text = enabled ? "VOLLEYLAB  /  ПЛОЩАДКА" : "VOLLEYLAB  /  ДИАГНОСТИКА";
+        _controls[0].Text = enabled ? "Подать" : "Калибровка";
+        _controls[1].Text = enabled ? "Сброс" : (_logging ? "Лог: вкл." : "Лог: выкл.");
+        _controls[2].Text = enabled ? "Диагностика" : "Площадка";
+        _gazeTarget = -1;
+        _refresh = 0.12f;
     }
 
     private void UpdateCapture(PlatformPose? pose, bool stable, float seconds)
@@ -299,7 +344,7 @@ public partial class TrackingLab : Node3D
     private void UpdateStatus(PlatformPose? p, PlatformState state, HandPose left, HandPose right,
         ArmPose leftArm, ArmPose rightArm, Color color)
     {
-        string mode = _simulated ? "СИМУЛЯЦИЯ | 1–5 позы · C захват · L лог" :
+        string mode = _simulated ? "СИМУЛЯЦИЯ | 1–6 позы · C захват · T площадка" :
             GetViewport().UseXR ? (_focused ? "OPENXR | наведите голову на команду" : "OPENXR | сессия без фокуса") :
             "OPENXR недоступен | запустите с --simulate";
         string label = state switch
@@ -307,6 +352,15 @@ public partial class TrackingLab : Node3D
             PlatformState.Recognized => "Платформа распознана", PlatformState.Adjust => "Скорректируйте положение",
             PlatformState.Separated => "Руки разъединены", _ => "Отслеживание недоступно"
         };
+        if (_training)
+        {
+            string hint = _profiles.Length == 0 ? "Сначала запишите образец в диагностике" :
+                state == PlatformState.Unavailable ? "Покажите обе кисти" : _drill.Status;
+            _status.Modulate = color;
+            _status.Text = $"{(_simulated ? "СИМУЛЯЦИЯ" : "ОСТАВАЙТЕСЬ НА МЕСТЕ")}\n{hint}\n{label}\nЦель · бирюзовое кольцо";
+            return;
+        }
+
         float? distance = left.Source != PoseSource.Unavailable && right.Source != PoseSource.Unavailable
             ? N.Vector3.Distance(left.Wrist, right.Wrist) : null;
         string metrics = (distance is { } gap ? $"Запястья {gap * 100:F1} см" : "Запястья —") +
@@ -335,7 +389,7 @@ public partial class TrackingLab : Node3D
         if (file is null || file.GetLength() >= 262144)
         {
             _logging = false;
-            _controls[1].Text = "Лог: выкл.";
+            if (!_training) _controls[1].Text = "Лог: выкл.";
             _message = "Лог недоступен или заполнен";
             return;
         }

@@ -22,6 +22,14 @@ func _run() -> void:
 	var status: Label3D = lab.get_node("Panel/Status")
 	await create_timer(0.5).timeout
 	check("СИМУЛЯЦИЯ" in status.text and "Скорректируйте" in status.text, "simulated, uncalibrated")
+	press(KEY_T)
+	await create_timer(0.3).timeout
+	press(KEY_SPACE)
+	await create_timer(0.3).timeout
+	check("Сначала запишите образец" in status.text and not lab.get_node("Origin/ServeDrill/Ball").visible,
+		"uncalibrated practice does not serve")
+	press(KEY_T)
+	await create_timer(0.3).timeout
 	press(KEY_C)
 	await create_timer(3.0).timeout
 	check("Платформа распознана" in status.text and FileAccess.file_exists(calibration), "capture and persistence")
@@ -49,6 +57,39 @@ func _run() -> void:
 	press(KEY_L)
 	await create_timer(1.2).timeout
 	check(FileAccess.file_exists(directory.path_join("tracking-summary.log")), "opt-in diagnostics")
+	press(KEY_6)
+	await create_timer(0.5).timeout
+	press(KEY_C)
+	await create_timer(3.0).timeout
+	check("Образцы 2/3" in status.text, "reception pose calibrated")
+	var drill: Node3D = lab.get_node("Origin/ServeDrill")
+	var ball: MeshInstance3D = drill.get_node("Ball")
+	press(KEY_T)
+	await create_timer(0.3).timeout
+	check(drill.visible and "Выберите «Подать»" in status.text and not ball.visible, "practice opens idle")
+	press(KEY_SPACE)
+	await create_timer(0.3).timeout
+	check(ball.visible and "Подача через" in status.text, "manual serve starts countdown")
+	await create_timer(1.4).timeout
+	check(ball.visible and "Мяч в полёте" in status.text, "ball follows serve in scene")
+	var practice_capture := OS.get_environment("VOLLEYLAB_PRACTICE_CAPTURE")
+	if not practice_capture.is_empty() and DisplayServer.get_name() != "headless":
+		await RenderingServer.frame_post_draw
+		check(root.get_texture().get_image().save_png(practice_capture) == OK, "practice desktop image")
+	await create_timer(2.6).timeout
+	check(not ball.visible and "Попадание в зону" in status.text,
+		"recognized pose produces a reception result: " + status.text.replace("\n", " | "))
+	press(KEY_SPACE)
+	await create_timer(0.2).timeout
+	press(KEY_3)
+	await create_timer(0.7).timeout
+	check(not ball.visible and "Отслеживание недоступно" in status.text, "tracking loss interrupts serve")
+	press(KEY_6)
+	await create_timer(0.5).timeout
+	check("Попытка прервана" in status.text, "interruption remains neutral after reacquisition")
+	press(KEY_T)
+	await create_timer(0.3).timeout
+	check(not drill.visible and "Образцы 2/3" in status.text, "return to calibration preserves profiles")
 	quit(1 if _failed else 0)
 
 func press(code: Key) -> void:

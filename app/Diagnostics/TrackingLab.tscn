@@ -1,6 +1,7 @@
-[gd_scene load_steps=9 format=3]
+[gd_scene load_steps=10 format=3]
 
 [ext_resource type="Script" path="res://Diagnostics/TrackingLab.cs" id="1"]
+[ext_resource type="PackedScene" path="res://Training/ServeDrill.tscn" id="2"]
 
 [sub_resource type="BoxMesh" id="FloorMesh"]
 size = Vector3(8, 0.08, 10)
@@ -40,6 +41,8 @@ visible = false
 cast_shadow = 0
 mesh = SubResource("PlatformMesh")
 material_override = SubResource("PlatformMaterial")
+
+[node name="ServeDrill" parent="Origin" instance=ExtResource("2")]
 
 [node name="Desktop" type="Camera3D" parent="."]
 position = Vector3(0, 1.59, 0.15)
@@ -83,13 +86,20 @@ font_size = 33
 outline_size = 0
 
 [node name="Calibration" type="Label3D" parent="Panel"]
-position = Vector3(-0.43, -0.42, 0.024)
+position = Vector3(-0.64, -0.42, 0.024)
 pixel_size = 0.00165
 font_size = 38
 outline_size = 0
 
 [node name="Log" type="Label3D" parent="Panel"]
-position = Vector3(0.43, -0.42, 0.024)
+position = Vector3(0, -0.42, 0.024)
+pixel_size = 0.00165
+font_size = 38
+outline_size = 0
+
+[node name="Mode" type="Label3D" parent="Panel"]
+position = Vector3(0.63, -0.42, 0.024)
+text = "Площадка"
 pixel_size = 0.00165
 font_size = 38
 outline_size = 0

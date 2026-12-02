@@ -7,7 +7,7 @@ namespace VolleyLab.Calibration;
 public enum PlatformState { Unavailable, Separated, Adjust, Recognized }
 
 public readonly record struct PlatformPose(float WristDistance, float Symmetry, float Pitch,
-    Quaternion RelativeRotation, Vector3 Center, Vector3 Normal, PoseSource LeftArm, PoseSource RightArm);
+    Quaternion RelativeRotation, Vector3 Center, Vector3 Normal, Vector3 Forward, PoseSource LeftArm, PoseSource RightArm);
 
 public readonly record struct Profile(float WristDistance, float Symmetry, float Pitch, Quaternion RelativeRotation)
 {
@@ -51,7 +51,7 @@ public static class PlatformDetector
             MathF.Asin(Math.Clamp(Vector3.Normalize(forward).Y, -1, 1)),
             Quaternion.Normalize(Quaternion.Inverse(left.Rotation) * right.Rotation),
             (left.Wrist + right.Wrist + leftArm.Elbow + rightArm.Elbow) * 0.25f,
-            normal, leftArm.Source, rightArm.Source);
+            normal, Vector3.Normalize(forward), leftArm.Source, rightArm.Source);
     }
 
     private static bool CompatibleHands(PoseSource left, PoseSource right)
