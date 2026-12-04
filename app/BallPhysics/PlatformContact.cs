@@ -7,6 +7,8 @@ public readonly record struct ContactSurface(Vector3 Center, Vector3 Normal, Vec
 {
     public const float HalfWidth = 0.105f;
     public const float HalfLength = 0.13f;
+    public const float HalfThickness = 0.004f;
+    public const float PoseOffset = 0.012f;
 
     public Vector3 Right => Vector3.Normalize(Vector3.Cross(Forward, Normal));
 
@@ -33,60 +35,78 @@ public static class PlatformContact
         // Sweep in the translating platform's frame. Orientation is held for one fixed tick.
         var start = Local(from - surface.Center + movement);
         var end = Local(to - surface.Center);
-        if (start.Y < 0 || end.Y >= start.Y || end.Y > radius ||
-            Outside(start.X, end.X, ContactSurface.HalfWidth + radius) ||
+        if (Outside(start.X, end.X, ContactSurface.HalfWidth + radius) ||
+            Outside(start.Y, end.Y, ContactSurface.HalfThickness + radius) ||
             Outside(start.Z, end.Z, ContactSurface.HalfLength + radius))
             return false;
 
-        float plane = Math.Min(1, start.Y / (start.Y - end.Y));
-        float first = Math.Max(0, (start.Y - radius) / (start.Y - end.Y));
         float radiusSquared = radius * radius;
-        float Distance(float t) => DistanceSquared(Vector3.Lerp(start, end, t));
+        float Distance(float t) => OffsetToBox(Vector3.Lerp(start, end, t)).LengthSquared();
 
-        // Distance to the rectangle is convex along a segment, including at edges and corners.
-        float lo = first;
-        float hi = plane;
-        for (int i = 0; i < 20; i++)
+        float firstHit = 0;
+        if (Distance(0) > radiusSquared)
         {
-            float a = (2 * lo + hi) / 3;
-            float b = (lo + 2 * hi) / 3;
-            if (Distance(a) <= Distance(b))
-                hi = b;
-            else
-                lo = a;
+            float hi = 1;
+            if (Distance(hi) > radiusSquared)
+            {
+                // Squared distance to the box is convex on the sweep segment.
+                float lo = 0;
+                for (int i = 0; i < 22; i++)
+                {
+                    float a = (2 * lo + hi) / 3;
+                    float b = (lo + 2 * hi) / 3;
+                    if (Distance(a) <= Distance(b))
+                        hi = b;
+                    else
+                        lo = a;
+                }
+                hi = (lo + hi) * 0.5f;
+                if (Distance(hi) > radiusSquared)
+                    return false;
+            }
+
+            float outside = 0;
+            for (int i = 0; i < 16; i++)
+            {
+                float midpoint = (outside + hi) * 0.5f;
+                if (Distance(midpoint) <= radiusSquared)
+                    hi = midpoint;
+                else
+                    outside = midpoint;
+            }
+            firstHit = hi;
         }
-        float minimum = (lo + hi) * 0.5f;
-        if (Distance(minimum) > radiusSquared && Distance(plane) > radiusSquared)
+
+        var center = Vector3.Lerp(start, end, firstHit);
+        var offset = OffsetToBox(center);
+        var localNormal = offset.LengthSquared() > 0.000001f
+            ? Vector3.Normalize(offset) : NearestFaceNormal(center);
+        if (Vector3.Dot(end - start, localNormal) >= 0)
             return false;
 
-        lo = first;
-        hi = Distance(minimum) <= radiusSquared ? minimum : plane;
-        for (int i = 0; i < 16; i++)
-        {
-            float midpoint = (lo + hi) * 0.5f;
-            if (Distance(midpoint) <= radiusSquared)
-                hi = midpoint;
-            else
-                lo = midpoint;
-        }
-
-        var offset = OffsetToRectangle(Vector3.Lerp(start, end, hi));
-        var world = right * offset.X + surface.Normal * offset.Y + surface.Forward * offset.Z;
-        var normal = world.LengthSquared() > 0.000001f ? Vector3.Normalize(world) : surface.Normal;
-        if (Vector3.Dot(end - start, offset.LengthSquared() > 0.000001f ? offset : Vector3.UnitY) >= 0)
-            return false;
-        contact = new(hi, normal);
+        contact = new(firstHit,
+            right * localNormal.X + surface.Normal * localNormal.Y + surface.Forward * localNormal.Z);
         return true;
+    }
+
+    private static Vector3 NearestFaceNormal(Vector3 p)
+    {
+        float x = ContactSurface.HalfWidth - MathF.Abs(p.X);
+        float y = ContactSurface.HalfThickness - MathF.Abs(p.Y);
+        float z = ContactSurface.HalfLength - MathF.Abs(p.Z);
+        if (y <= x && y <= z)
+            return Vector3.UnitY * (p.Y < 0 ? -1 : 1);
+        if (x <= z)
+            return Vector3.UnitX * (p.X < 0 ? -1 : 1);
+        return Vector3.UnitZ * (p.Z < 0 ? -1 : 1);
     }
 
     private static bool Outside(float start, float end, float limit) =>
         Math.Min(start, end) > limit || Math.Max(start, end) < -limit;
 
-    private static float DistanceSquared(Vector3 point) => OffsetToRectangle(point).LengthSquared();
-
-    private static Vector3 OffsetToRectangle(Vector3 point) => new(
+    private static Vector3 OffsetToBox(Vector3 point) => new(
         point.X - Math.Clamp(point.X, -ContactSurface.HalfWidth, ContactSurface.HalfWidth),
-        point.Y,
+        point.Y - Math.Clamp(point.Y, -ContactSurface.HalfThickness, ContactSurface.HalfThickness),
         point.Z - Math.Clamp(point.Z, -ContactSurface.HalfLength, ContactSurface.HalfLength));
 
     public static Vector3 Bounce(Vector3 incoming, Vector3 normal, Vector3 surfaceVelocity)

@@ -1,6 +1,7 @@
 using System;
 using Godot;
 using VolleyLab.Calibration;
+using VolleyLab.BallPhysics;
 using VolleyLab.Data;
 using VolleyLab.Tracking;
 using VolleyLab.Training;
@@ -62,6 +63,8 @@ public partial class TrackingLab : Node3D
         _leftDisplay = new HandDisplay(origin);
         _rightDisplay = new HandDisplay(origin);
         _platform = GetNode<MeshInstance3D>("Origin/Platform");
+        ((BoxMesh)_platform.Mesh).Size = new Vector3(
+            ContactSurface.HalfWidth * 2, ContactSurface.HalfThickness * 2, ContactSurface.HalfLength * 2);
         _platformMaterial = (StandardMaterial3D)_platform.MaterialOverride;
         _simulated = OS.HasFeature("pc") && Array.Exists(OS.GetCmdlineUserArgs(), arg => arg == "--simulate");
         _xr = _simulated ? null : XRServer.FindInterface("OpenXR") as OpenXRInterface;
@@ -236,7 +239,7 @@ public partial class TrackingLab : Node3D
         var normal = OpenXrHands.ToGodot(measured.Normal);
         var forward = OpenXrHands.ToGodot(measured.Forward);
         var tangent = (forward - normal * forward.Dot(normal)).Normalized();
-        _platform.Position = OpenXrHands.ToGodot(measured.Center) + normal * 0.012f;
+        _platform.Position = OpenXrHands.ToGodot(measured.Center) + normal * ContactSurface.PoseOffset;
         _platform.Basis = new Basis(tangent.Cross(normal), normal, -tangent);
         _platformMaterial.AlbedoColor = new Color(color, state == PlatformState.Unavailable ? 0.12f : 0.32f);
     }

@@ -47,7 +47,7 @@ public partial class ServeDrill : Node3D
         _trackingAvailable = trackingAvailable;
         _sampleAge = 0;
         _surface = recognized is { } pose
-            ? ContactSurface.Create(pose.Center - OpenXrHands.ToNumerics(Position) + pose.Normal * 0.012f, pose.Normal, pose.Forward)
+            ? ContactSurface.Create(pose.Center - OpenXrHands.ToNumerics(Position) + pose.Normal * ContactSurface.PoseOffset, pose.Normal, pose.Forward)
             : null;
     }
 

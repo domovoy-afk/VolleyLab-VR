@@ -18,7 +18,6 @@ shading_mode = 0
 albedo_color = Color(0.038, 0.081, 0.131, 1)
 
 [sub_resource type="BoxMesh" id="PlatformMesh"]
-size = Vector3(0.21, 0.008, 0.26)
 
 [sub_resource type="StandardMaterial3D" id="PlatformMaterial"]
 transparency = 1

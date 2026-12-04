@@ -88,14 +88,17 @@ public sealed class ServeTrial
         float floor = FloorFraction(from, to);
         float behind = BehindFraction(from, to);
         float limit = Math.Min(floor, behind);
-        if (State == ServeState.Incoming && surface is { } current && _previous is { } previous)
+        if (State == ServeState.Incoming && surface is { } current)
         {
-            var movement = current.Center - previous.Center;
-            float maxMotion = 2.4f * seconds;
-            // An abrupt change can still contact the current plate, but cannot add an inferred impulse.
-            if (movement.LengthSquared() > maxMotion * maxMotion ||
-                Vector3.Dot(previous.Normal, current.Normal) < 0.93f)
-                movement = Vector3.Zero;
+            var movement = Vector3.Zero;
+            if (_previous is { } previous)
+            {
+                var delta = current.Center - previous.Center;
+                float maxMotion = 2.4f * seconds;
+                if (delta.LengthSquared() <= maxMotion * maxMotion &&
+                    Vector3.Dot(previous.Normal, current.Normal) >= 0.93f)
+                    movement = delta;
+            }
             if (PlatformContact.TrySweep(from, to, current, movement, BallRadius, out var hit) &&
                 hit.Fraction <= limit)
             {

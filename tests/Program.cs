@@ -91,9 +91,12 @@ Require(result is { IsValid: true }, "capture completes from continuous valid da
 Require(!new Profile(0.5f, 1, 0, Quaternion.Identity).IsValid, "bad persisted profile rejected");
 var surface = ContactSurface.Create(new Vector3(0, 1, 0), Vector3.UnitY, -Vector3.UnitZ);
 Require(PlatformContact.TrySweep(new(0, 2, 0), new(0, 0, 0), surface, Vector3.Zero, 0.1f, out var face) &&
-    MathF.Abs(face.Fraction - 0.45f) < 0.001f && face.Normal.Y > 0.99f, "fast swept contact with platform");
-Require(!PlatformContact.TrySweep(new(0, 0, 0), new(0, 2, 0), surface, Vector3.Zero, 0.1f, out _),
-    "underside does not cause contact");
+    MathF.Abs(face.Fraction - 0.448f) < 0.001f && face.Normal.Y > 0.99f, "fast swept contact with platform");
+var upright = ContactSurface.Create(new(0, 1, -0.55f), Vector3.UnitZ, Vector3.UnitY);
+Require(PlatformContact.TrySweep(new(0, 1.20f, -0.86f), new(0, 1, -0.40f), upright, Vector3.Zero, 0.1f, out var front) &&
+    front.Normal.Z < -0.9f, "incoming ball hits the visible front of a steep platform");
+Require(PlatformContact.TrySweep(new(-0.35f, 1.04f, 0), new(0, 1.04f, 0), surface, Vector3.Zero, 0.1f, out var side) &&
+    side.Normal.X < -0.9f, "parallel approach hits the visible edge");
 Require(!PlatformContact.TrySweep(new(0.19f, 2, 0.21f), new(0.19f, 0, 0.21f), surface, Vector3.Zero, 0.1f, out _),
     "outside corner misses even inside expanded rectangle bounds");
 Require(PlatformContact.TrySweep(new(0.16f, 2, 0), new(0.16f, 0, 0), surface, Vector3.Zero, 0.1f, out var edge) &&
@@ -153,4 +156,15 @@ Require(bounced && flightTrial.Landing.HasValue &&
     flightTrial.State is ServeState.Target or ServeState.Outside, "off-center platform at a different height bounces and lands on the floor");
 flightTrial.Reset();
 Require(flightTrial.State == ServeState.Ready && flightTrial.Landing is null, "reset clears the attempt");
+var recoveredTrial = new ServeTrial();
+Require(recoveredTrial.Start(1.59f, true), "start trial for a newly recognized platform");
+for (int i = 0; i < 210 && recoveredTrial.State == ServeState.Countdown; i++)
+    recoveredTrial.Tick(1f / 60, true, receptionPose);
+for (int i = 0; i < 90 && recoveredTrial.Position.Z < -1.2f; i++)
+    recoveredTrial.Tick(1f / 60, true, null);
+var recoveredPlate = ContactSurface.Create(
+    recoveredTrial.Position + new Vector3(0, -ServeTrial.BallRadius - 0.035f, 0.04f),
+    Vector3.UnitY, -Vector3.UnitZ);
+recoveredTrial.Tick(1f / 60, true, recoveredPlate);
+Require(recoveredTrial.State == ServeState.Rebounded, "first newly valid platform sample can bounce the ball");
 Console.WriteLine($"{passes} checks passed.");
