@@ -86,6 +86,11 @@ func _run() -> void:
 	await create_timer(2.6).timeout
 	check(not ball.visible and contact.visible and "Попадание в зону" in status.text,
 		"recognized pose produces a reception result: " + status.text.replace("\n", " | "))
+	var journal := directory.path_join("last-serve.json")
+	var trace = JSON.parse_string(FileAccess.get_file_as_string(journal))
+	check(trace is Dictionary and trace.get("ContactPoint") is Dictionary and
+		trace.get("Frames", []).size() > 1 and trace.Frames[0].After == "Incoming" and
+		trace.Frames[-1].After == "Target", "opt-in serve log captures launch, contact and result")
 	press(KEY_2)
 	await create_timer(0.5).timeout
 	press(KEY_SPACE)
@@ -101,6 +106,10 @@ func _run() -> void:
 	press(KEY_6)
 	await create_timer(0.5).timeout
 	check("Попытка прервана" in status.text, "interruption remains neutral after reacquisition")
+	trace = JSON.parse_string(FileAccess.get_file_as_string(journal))
+	check(trace is Dictionary and trace.get("ContactPoint") == null and
+		trace.get("Frames", []).size() > 1 and trace.Frames[-1].After == "TrackingLost" and
+		not trace.Frames[-1].Fresh, "serve log records tracking loss without inventing contact")
 	press(KEY_T)
 	await create_timer(0.3).timeout
 	check(not drill.visible and "Образцы 2/3" in status.text, "return to calibration preserves profiles")

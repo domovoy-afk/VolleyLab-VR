@@ -163,7 +163,7 @@ public partial class TrackingLab : Node3D
         var measuredState = PlatformDetector.Evaluate(pose, _profiles, reliable);
         bool trackingAvailable = pose.HasValue && reliable;
         if (_training)
-            _drill.Sample(measuredState == PlatformState.Recognized ? pose : null, trackingAvailable, head);
+            _drill.Sample(pose, measuredState, trackingAvailable, head);
         var (state, visualPose) = _feedback.Update(pose, measuredState, seconds);
         var color = state switch
         {
@@ -288,7 +288,8 @@ public partial class TrackingLab : Node3D
             if (index == 1)
                 _drill.Clear();
             else if (_profiles.Length > 0)
-                _drill.Serve(HeadPosition.Y);
+                _drill.Serve(HeadPosition.Y,
+                    _logging ? CalibrationStorage.DiagnosticPath("last-serve.json", _simulated) : null);
             return;
         }
 
@@ -363,8 +364,9 @@ public partial class TrackingLab : Node3D
         {
             string hint = _profiles.Length == 0 ? "Сначала запишите образец в диагностике" :
                 state == PlatformState.Unavailable ? "Покажите обе кисти" : _drill.Status;
+            string target = _logging ? "Цель · бирюзовое кольцо  |  Лог вкл." : "Цель · бирюзовое кольцо";
             _status.Modulate = color;
-            _status.Text = $"{(_simulated ? "СИМУЛЯЦИЯ" : "ОСТАВАЙТЕСЬ НА МЕСТЕ")}\n{hint}\n{label}\nЦель · бирюзовое кольцо";
+            _status.Text = $"{(_simulated ? "СИМУЛЯЦИЯ" : "ОСТАВАЙТЕСЬ НА МЕСТЕ")}\n{hint}\n{label}\n{target}";
             return;
         }
 

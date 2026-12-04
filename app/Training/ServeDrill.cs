@@ -1,3 +1,6 @@
+using System;
+using System.Collections.Generic;
+using System.Text.Json;
 using Godot;
 using N = System.Numerics;
 using VolleyLab.BallPhysics;
@@ -8,6 +11,11 @@ namespace VolleyLab.Training;
 
 public partial class ServeDrill : Node3D
 {
+    private const int TraceCapacity = 360;
+    private static readonly JsonSerializerOptions TraceJson = new() { IncludeFields = true };
+    private sealed record TraceFrame(float Step, string Before, string After, N.Vector3 Ball,
+        N.Vector3 Head, ContactSurface? Platform, string PoseState, bool Fresh, float SampleAge);
+
     private readonly ServeTrial _trial = new();
     private MeshInstance3D _ball = null!;
     private MeshInstance3D _shadow = null!;
@@ -15,8 +23,12 @@ public partial class ServeDrill : Node3D
     private MeshInstance3D _contact = null!;
     private N.Vector3 _headPosition;
     private ContactSurface? _surface;
+    private PlatformState _poseState;
     private bool _trackingAvailable;
     private float _sampleAge;
+    private Queue<TraceFrame>? _trace;
+    private string? _tracePath;
+    private int _droppedFrames;
 
     public override void _Ready()
     {
@@ -41,30 +53,77 @@ public partial class ServeDrill : Node3D
     {
         _trial.Reset();
         _surface = null;
+        _poseState = PlatformState.Unavailable;
         _trackingAvailable = false;
         _sampleAge = 0;
+        _trace = null;
+        _tracePath = null;
         Draw();
     }
 
-    public void Sample(PlatformPose? recognized, bool trackingAvailable, Vector3 headPosition)
+    public void Sample(PlatformPose? measured, PlatformState state, bool trackingAvailable, Vector3 headPosition)
     {
         _headPosition = OpenXrHands.ToNumerics(headPosition - Position);
         _trackingAvailable = trackingAvailable;
         _sampleAge = 0;
-        _surface = recognized is { } pose
+        _poseState = state;
+        _surface = measured is { } pose
             ? ContactSurface.Create(pose.Center - OpenXrHands.ToNumerics(Position) + pose.Normal * ContactSurface.PoseOffset, pose.Normal, pose.Forward)
             : null;
     }
 
-    public bool Serve(float headHeight) => _trial.Start(headHeight, Fresh);
+    public void Serve(float headHeight, string? tracePath)
+    {
+        if (!_trial.Start(headHeight, Fresh))
+            return;
+        _tracePath = tracePath;
+        _trace = tracePath is null ? null : new(TraceCapacity);
+        _droppedFrames = 0;
+    }
 
     private bool Fresh => _trackingAvailable && _sampleAge <= 0.06f;
 
     public override void _PhysicsProcess(double delta)
     {
         _sampleAge += (float)delta;
-        _trial.Tick((float)delta, Fresh, Fresh ? _surface : null, _headPosition);
+        bool fresh = Fresh;
+        var before = _trial.State;
+        var collider = fresh && _poseState == PlatformState.Recognized ? _surface : null;
+        _trial.Tick((float)delta, fresh, collider, _headPosition);
+        if (_trace is not null && _trial.State != ServeState.Countdown)
+            TraceStep((float)delta, before, fresh);
         Draw();
+    }
+
+    private void TraceStep(float step, ServeState before, bool fresh)
+    {
+        var trace = _trace!;
+        if (trace.Count == TraceCapacity)
+        {
+            trace.Dequeue();
+            _droppedFrames++;
+        }
+        trace.Enqueue(new(step, before.ToString(), _trial.State.ToString(), _trial.Position,
+            _headPosition, _surface, _poseState.ToString(), fresh, _sampleAge));
+        if (_trial.Active)
+            return;
+
+        using var file = FileAccess.Open(_tracePath!, FileAccess.ModeFlags.Write);
+        if (file is not null)
+            file.StoreString(JsonSerializer.Serialize(new
+            {
+                Version = ProjectSettings.GetSetting("application/config/version").AsString(),
+                RecordedAt = DateTimeOffset.UtcNow,
+                DroppedFrames = _droppedFrames,
+                _trial.ContactPoint,
+                _trial.Landing,
+                _trial.StoppedNearPlayer,
+                Frames = trace
+            }, TraceJson));
+        else
+            GD.PushWarning("Не удалось записать журнал подачи");
+        _trace = null;
+        _tracePath = null;
     }
 
     private void Draw()
