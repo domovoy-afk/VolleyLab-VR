@@ -12,6 +12,7 @@ public sealed class ServeTrial
     public const float TargetRadius = 0.9f;
     public static readonly Vector3 Source = new(0, 2.15f, -4.95f);
     public static readonly Vector3 TargetCenter = new(0, 0, -3.3f);
+    private const float HeadGuardRadius = BallRadius + 0.17f;
     private static readonly Vector3 Gravity = new(0, -9.81f, 0);
 
     private float _countdown;
@@ -23,6 +24,8 @@ public sealed class ServeTrial
     public ServeState State { get; private set; }
     public Vector3 Position { get; private set; } = Source;
     public Vector3? Landing { get; private set; }
+    public Vector3? ContactPoint { get; private set; }
+    public bool StoppedNearPlayer { get; private set; }
     public bool PausedForTracking => _lostTime > 0 && State is ServeState.Countdown or ServeState.Incoming;
     public bool Active => State is ServeState.Countdown or ServeState.Incoming or ServeState.Rebounded;
     public float Countdown => _countdown;
@@ -35,6 +38,8 @@ public sealed class ServeTrial
 
         Position = Source;
         Landing = null;
+        ContactPoint = null;
+        StoppedNearPlayer = false;
         _countdown = PreparationSeconds;
         _lostTime = 0;
         _previous = null;
@@ -48,12 +53,14 @@ public sealed class ServeTrial
         State = ServeState.Ready;
         Position = Source;
         Landing = null;
+        ContactPoint = null;
+        StoppedNearPlayer = false;
         _previous = null;
         _lostTime = 0;
         _countdown = 0;
     }
 
-    public void Tick(float seconds, bool trackingAvailable, ContactSurface? surface)
+    public void Tick(float seconds, bool trackingAvailable, ContactSurface? surface, Vector3 headPosition)
     {
         if (!Active || !float.IsFinite(seconds) || seconds <= 0 || seconds > 0.05f)
             return;
@@ -85,9 +92,7 @@ public sealed class ServeTrial
 
         var from = Position;
         var to = Advance(from, _velocity, seconds);
-        float floor = FloorFraction(from, to);
-        float behind = BehindFraction(from, to);
-        float limit = Math.Min(floor, behind);
+        float limit = Math.Min(FloorFraction(from, to), PlayerStopFraction(from, to, headPosition));
         if (State == ServeState.Incoming && surface is { } current)
         {
             var movement = Vector3.Zero;
@@ -104,23 +109,25 @@ public sealed class ServeTrial
             {
                 float elapsed = seconds * hit.Fraction;
                 float remaining = seconds - elapsed;
-                var atContact = Advance(from, _velocity, elapsed) + hit.Normal * 0.001f;
+                var centerAtImpact = Vector3.Lerp(from, to, hit.Fraction);
+                ContactPoint = centerAtImpact - hit.Normal * BallRadius;
+                var atContact = centerAtImpact + hit.Normal * 0.001f;
                 _velocity = PlatformContact.Bounce(_velocity + Gravity * elapsed,
                     hit.Normal, movement / seconds);
                 State = ServeState.Rebounded;
                 _previous = null;
-                FinishStep(atContact, Advance(atContact, _velocity, remaining), remaining);
+                FinishStep(atContact, Advance(atContact, _velocity, remaining), remaining, headPosition);
                 return;
             }
         }
         _previous = surface;
-        FinishStep(from, to, seconds);
+        FinishStep(from, to, seconds, headPosition);
     }
 
-    private void FinishStep(Vector3 from, Vector3 to, float seconds)
+    private void FinishStep(Vector3 from, Vector3 to, float seconds, Vector3 headPosition)
     {
         float floor = FloorFraction(from, to);
-        float behind = BehindFraction(from, to);
+        float behind = PlayerStopFraction(from, to, headPosition);
         if (floor <= 1 && floor <= behind)
         {
             Position = Vector3.Lerp(from, to, floor);
@@ -131,6 +138,7 @@ public sealed class ServeTrial
         else if (behind <= 1)
         {
             Position = Vector3.Lerp(from, to, behind);
+            StoppedNearPlayer = true;
             State = State == ServeState.Incoming ? ServeState.Miss : ServeState.Outside;
         }
         else
@@ -155,9 +163,25 @@ public sealed class ServeTrial
     private static float FloorFraction(Vector3 from, Vector3 to) =>
         Crossing(from.Y, to.Y, BallRadius, descending: true);
 
-    // Stop near the front of the player's position instead of sending the ball through them.
-    private static float BehindFraction(Vector3 from, Vector3 to) =>
-        Crossing(from.Z, to.Z, -0.24f, descending: false);
+    private static float PlayerStopFraction(Vector3 from, Vector3 to, Vector3 head)
+    {
+        // Below the face, keep the reception space clear up to the front of the player.
+        float playerPlane = Crossing(from.Z, to.Z, head.Z - BallRadius, descending: false);
+        var start = from - head;
+        float distanceSquared = start.LengthSquared() - HeadGuardRadius * HeadGuardRadius;
+        if (distanceSquared <= 0)
+            return 0;
+
+        var delta = to - from;
+        float lengthSquared = delta.LengthSquared();
+        float heading = Vector3.Dot(start, delta);
+        float discriminant = heading * heading - lengthSquared * distanceSquared;
+        if (heading >= 0 || discriminant < 0)
+            return playerPlane;
+
+        float face = distanceSquared / (-heading + MathF.Sqrt(discriminant));
+        return Math.Min(face, playerPlane);
+    }
 
     private static float Crossing(float from, float to, float threshold, bool descending)
     {

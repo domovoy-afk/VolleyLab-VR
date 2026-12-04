@@ -64,6 +64,7 @@ func _run() -> void:
 	check("Образцы 2/3" in status.text, "reception pose calibrated")
 	var drill: Node3D = lab.get_node("Origin/ServeDrill")
 	var ball: MeshInstance3D = drill.get_node("Ball")
+	var contact: MeshInstance3D = drill.get_node("Contact")
 	var desktop: Camera3D = lab.get_node("Desktop")
 	desktop.position += Vector3(0.4, 0, 0.65)
 	press(KEY_T)
@@ -83,7 +84,7 @@ func _run() -> void:
 		await RenderingServer.frame_post_draw
 		check(root.get_texture().get_image().save_png(practice_capture) == OK, "practice desktop image")
 	await create_timer(2.6).timeout
-	check(not ball.visible and "Попадание в зону" in status.text,
+	check(not ball.visible and contact.visible and "Попадание в зону" in status.text,
 		"recognized pose produces a reception result: " + status.text.replace("\n", " | "))
 	press(KEY_2)
 	await create_timer(0.5).timeout

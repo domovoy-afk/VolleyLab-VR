@@ -163,7 +163,7 @@ public partial class TrackingLab : Node3D
         var measuredState = PlatformDetector.Evaluate(pose, _profiles, reliable);
         bool trackingAvailable = pose.HasValue && reliable;
         if (_training)
-            _drill.Sample(measuredState == PlatformState.Recognized ? pose : null, trackingAvailable);
+            _drill.Sample(measuredState == PlatformState.Recognized ? pose : null, trackingAvailable, head);
         var (state, visualPose) = _feedback.Update(pose, measuredState, seconds);
         var color = state switch
         {

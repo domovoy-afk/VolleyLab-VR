@@ -112,44 +112,45 @@ Require(PlatformContact.Bounce(new(0, -4, 3), tiltedNormal, Vector3.Zero).Z < 0 
 Require(ServeTrial.IsInTarget(ServeTrial.TargetCenter) &&
     !ServeTrial.IsInTarget(ServeTrial.TargetCenter + Vector3.UnitX), "target checks floor distance");
 
+var testHead = new Vector3(0, 1.59f, 0);
 var flightTrial = new ServeTrial();
 Require(!flightTrial.Start(1.59f, false) && flightTrial.Start(1.59f, true) &&
     !flightTrial.Start(1.59f, true), "serve waits for tracking and prevents duplicate starts");
 Require(flightTrial.Countdown == 3.25f && MathF.Abs(flightTrial.Position.Z + 4.95f) < 0.001f,
     "serve starts farther away with 3.25 seconds to prepare");
 for (int i = 0; i < 120; i++)
-    flightTrial.Tick(1f / 60, true, null);
+    flightTrial.Tick(1f / 60, true, null, testHead);
 Require(flightTrial.State == ServeState.Countdown && flightTrial.Position == ServeTrial.Source,
     "ball stays at the source during the first two seconds");
 for (int i = 0; i < 100; i++)
-    flightTrial.Tick(1f / 60, true, null);
+    flightTrial.Tick(1f / 60, true, null, testHead);
 Require(flightTrial.WaitingForPlatform && flightTrial.Position == ServeTrial.Source,
     "launch waits for a recognized platform after countdown");
 var receptionPose = ContactSurface.Create(new(0.24f, 1.28f, -0.6f), tiltedNormal, -Vector3.UnitZ);
-flightTrial.Tick(1f / 60, true, receptionPose with { Center = new(0, 1.5f, -0.1f) });
+flightTrial.Tick(1f / 60, true, receptionPose with { Center = new(0, 1.5f, -0.1f) }, testHead);
 Require(flightTrial.WaitingForPlatform, "serve does not aim too close to the player");
-flightTrial.Tick(1f / 60, true, receptionPose);
+flightTrial.Tick(1f / 60, true, receptionPose, testHead);
 Require(flightTrial.State == ServeState.Incoming, "ball starts when the player presents a platform");
 var frozen = flightTrial.Position;
-flightTrial.Tick(1f / 60, false, surface);
+flightTrial.Tick(1f / 60, false, surface, testHead);
 Require(flightTrial.PausedForTracking && flightTrial.Position == frozen, "tracking interruption freezes incoming ball");
 for (int i = 0; i < 25; i++)
-    flightTrial.Tick(1f / 60, false, surface);
+    flightTrial.Tick(1f / 60, false, surface, testHead);
 Require(flightTrial.State == ServeState.TrackingLost && flightTrial.Landing is null, "tracking loss produces no result");
 Require(flightTrial.Start(1.59f, true), "new attempt after tracking loss");
 for (int i = 0; i < 210 && flightTrial.State == ServeState.Countdown; i++)
-    flightTrial.Tick(1f / 60, true, receptionPose);
+    flightTrial.Tick(1f / 60, true, receptionPose, testHead);
 Require(flightTrial.State == ServeState.Incoming, "launch at the original platform");
 var removed = receptionPose with { Center = receptionPose.Center + Vector3.UnitX * 0.6f };
 for (int i = 0; i < 120 && flightTrial.Active; i++)
-    flightTrial.Tick(1f / 60, true, removed);
+    flightTrial.Tick(1f / 60, true, removed, testHead);
 Require(flightTrial.State == ServeState.Miss, "ball does not follow a platform moved after launch");
 
 Require(flightTrial.Start(1.59f, true), "start contact trial");
 bool bounced = false;
 for (int i = 0; i < 420 && flightTrial.Active; i++)
 {
-    flightTrial.Tick(1f / 60, true, receptionPose);
+    flightTrial.Tick(1f / 60, true, receptionPose, testHead);
     bounced |= flightTrial.State == ServeState.Rebounded;
 }
 Require(bounced && flightTrial.Landing.HasValue &&
@@ -159,12 +160,38 @@ Require(flightTrial.State == ServeState.Ready && flightTrial.Landing is null, "r
 var recoveredTrial = new ServeTrial();
 Require(recoveredTrial.Start(1.59f, true), "start trial for a newly recognized platform");
 for (int i = 0; i < 210 && recoveredTrial.State == ServeState.Countdown; i++)
-    recoveredTrial.Tick(1f / 60, true, receptionPose);
+    recoveredTrial.Tick(1f / 60, true, receptionPose, testHead);
 for (int i = 0; i < 90 && recoveredTrial.Position.Z < -1.2f; i++)
-    recoveredTrial.Tick(1f / 60, true, null);
+    recoveredTrial.Tick(1f / 60, true, null, testHead);
 var recoveredPlate = ContactSurface.Create(
     recoveredTrial.Position + new Vector3(0, -ServeTrial.BallRadius - 0.035f, 0.04f),
     Vector3.UnitY, -Vector3.UnitZ);
-recoveredTrial.Tick(1f / 60, true, recoveredPlate);
+recoveredTrial.Tick(1f / 60, true, recoveredPlate, testHead);
 Require(recoveredTrial.State == ServeState.Rebounded, "first newly valid platform sample can bounce the ball");
+var closeTrial = new ServeTrial();
+var startPlate = ContactSurface.Create(new(0, 1.23f, -0.36f), Vector3.UnitY, -Vector3.UnitZ);
+var closePlate = startPlate with { Center = new Vector3(0, 0.90f, -0.175f) };
+Require(closeTrial.Start(1.59f, true), "start near-player reception regression");
+for (int i = 0; i < 210 && closeTrial.State == ServeState.Countdown; i++)
+    closeTrial.Tick(1f / 60, true, startPlate, testHead);
+bool closeBounce = false;
+for (int i = 0; i < 120 && closeTrial.Active; i++)
+{
+    closeTrial.Tick(1f / 60, true, closePlate, testHead);
+    closeBounce |= closeTrial.State == ServeState.Rebounded;
+}
+Require(closeBounce && closeTrial.ContactPoint is { Z: > -0.24f },
+    "a low/close green platform can hit within the old cutoff");
+var headTrial = new ServeTrial();
+Require(headTrial.Start(1.59f, true), "start head clearance regression");
+for (int i = 0; i < 210 && headTrial.State == ServeState.Countdown; i++)
+    headTrial.Tick(1f / 60, true, startPlate, testHead);
+var movedHead = new Vector3(0, 1.6f, -0.55f);
+for (int i = 0; i < 120 && headTrial.Active; i++)
+    headTrial.Tick(1f / 60, true, null, movedHead);
+Require(headTrial.StoppedNearPlayer && headTrial.ContactPoint is null &&
+    MathF.Abs(Vector3.Distance(headTrial.Position, movedHead) - 0.275f) < 0.002f,
+    "ball stops outside the tracked head before reaching the body plane");
+closeTrial.Reset();
+Require(closeTrial.ContactPoint is null && !closeTrial.StoppedNearPlayer, "reset clears contact evidence");
 Console.WriteLine($"{passes} checks passed.");

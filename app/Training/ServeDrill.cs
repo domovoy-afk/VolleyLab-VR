@@ -1,4 +1,5 @@
 using Godot;
+using N = System.Numerics;
 using VolleyLab.BallPhysics;
 using VolleyLab.Calibration;
 using VolleyLab.Tracking;
@@ -11,6 +12,8 @@ public partial class ServeDrill : Node3D
     private MeshInstance3D _ball = null!;
     private MeshInstance3D _shadow = null!;
     private MeshInstance3D _landing = null!;
+    private MeshInstance3D _contact = null!;
+    private N.Vector3 _headPosition;
     private ContactSurface? _surface;
     private bool _trackingAvailable;
     private float _sampleAge;
@@ -20,6 +23,7 @@ public partial class ServeDrill : Node3D
         _ball = GetNode<MeshInstance3D>("Ball");
         _shadow = GetNode<MeshInstance3D>("BallShadow");
         _landing = GetNode<MeshInstance3D>("Landing");
+        _contact = GetNode<MeshInstance3D>("Contact");
         GetNode<Node3D>("Target").Position = OpenXrHands.ToGodot(ServeTrial.TargetCenter);
         GetNode<Node3D>("Source").Position = OpenXrHands.ToGodot(ServeTrial.Source);
         SetActive(false, Vector3.Zero);
@@ -42,8 +46,9 @@ public partial class ServeDrill : Node3D
         Draw();
     }
 
-    public void Sample(PlatformPose? recognized, bool trackingAvailable)
+    public void Sample(PlatformPose? recognized, bool trackingAvailable, Vector3 headPosition)
     {
+        _headPosition = OpenXrHands.ToNumerics(headPosition - Position);
         _trackingAvailable = trackingAvailable;
         _sampleAge = 0;
         _surface = recognized is { } pose
@@ -58,7 +63,7 @@ public partial class ServeDrill : Node3D
     public override void _PhysicsProcess(double delta)
     {
         _sampleAge += (float)delta;
-        _trial.Tick((float)delta, Fresh, Fresh ? _surface : null);
+        _trial.Tick((float)delta, Fresh, Fresh ? _surface : null, _headPosition);
         Draw();
     }
 
@@ -71,6 +76,9 @@ public partial class ServeDrill : Node3D
             _ball.Position = OpenXrHands.ToGodot(_trial.Position);
             _shadow.Position = new Vector3(_ball.Position.X, 0.008f, _ball.Position.Z);
         }
+        _contact.Visible = _trial.ContactPoint.HasValue;
+        if (_trial.ContactPoint is { } contact)
+            _contact.Position = OpenXrHands.ToGodot(contact);
         _landing.Visible = _trial.Landing.HasValue && _trial.State is ServeState.Target or ServeState.Outside;
         if (_landing.Visible && _trial.Landing is { } point)
             _landing.Position = new Vector3(point.X, 0.018f, point.Z);
@@ -85,6 +93,7 @@ public partial class ServeDrill : Node3D
         ServeState.Target => "Попадание в зону",
         ServeState.Outside when !_trial.Landing.HasValue => "Контакт · отскок к игроку",
         ServeState.Outside => "Контакт · мяч вне зоны",
+        ServeState.Miss when _trial.StoppedNearPlayer => "Без контакта · мяч остановлен у игрока",
         ServeState.Miss => "Подача без контакта",
         ServeState.TrackingLost => "Попытка прервана · потерян трекинг",
         _ => "Выберите «Подать»"

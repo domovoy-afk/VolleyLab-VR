@@ -1,4 +1,4 @@
-[gd_scene load_steps=12 format=3]
+[gd_scene load_steps=13 format=3]
 
 [ext_resource type="Script" path="res://Training/ServeDrill.cs" id="1"]
 
@@ -65,6 +65,13 @@ height = 0.008
 radial_segments = 16
 rings = 1
 
+[sub_resource type="SphereMesh" id="ContactMesh"]
+material = SubResource("SourceMaterial")
+radius = 0.027
+height = 0.054
+radial_segments = 12
+rings = 6
+
 [node name="ServeDrill" type="Node3D"]
 script = ExtResource("1")
 
@@ -96,3 +103,8 @@ mesh = SubResource("ShadowMesh")
 visible = false
 cast_shadow = 0
 mesh = SubResource("LandingMesh")
+
+[node name="Contact" type="MeshInstance3D" parent="."]
+visible = false
+cast_shadow = 0
+mesh = SubResource("ContactMesh")
