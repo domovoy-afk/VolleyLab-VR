@@ -26,6 +26,7 @@ public sealed class ServeTrial
     public Vector3? Landing { get; private set; }
     public Vector3? ContactPoint { get; private set; }
     public bool StoppedNearPlayer { get; private set; }
+    internal (float? Hit, float Limit)? LastSweep { get; private set; }
     public bool PausedForTracking => _lostTime > 0 && State is ServeState.Countdown or ServeState.Incoming;
     public bool Active => State is ServeState.Countdown or ServeState.Incoming or ServeState.Rebounded;
     public float Countdown => _countdown;
@@ -62,6 +63,7 @@ public sealed class ServeTrial
 
     public void Tick(float seconds, bool trackingAvailable, ContactSurface? surface, Vector3 headPosition)
     {
+        LastSweep = null;
         if (!Active || !float.IsFinite(seconds) || seconds <= 0 || seconds > 0.05f)
             return;
 
@@ -92,7 +94,6 @@ public sealed class ServeTrial
 
         var from = Position;
         var to = Advance(from, _velocity, seconds);
-        float limit = Math.Min(FloorFraction(from, to), PlayerStopFraction(from, to, headPosition));
         if (State == ServeState.Incoming && surface is { } current)
         {
             var movement = Vector3.Zero;
@@ -104,8 +105,10 @@ public sealed class ServeTrial
                     Vector3.Dot(previous.Normal, current.Normal) >= 0.93f)
                     movement = delta;
             }
-            if (PlatformContact.TrySweep(from, to, current, movement, BallRadius, out var hit) &&
-                hit.Fraction <= limit)
+            float limit = Math.Min(1, Math.Min(FloorFraction(from, to), PlayerStopFraction(from, to, headPosition)));
+            bool collided = PlatformContact.TrySweep(from, to, current, movement, BallRadius, out var hit);
+            LastSweep = (collided ? hit.Fraction : null, limit);
+            if (collided && hit.Fraction <= limit)
             {
                 float elapsed = seconds * hit.Fraction;
                 float remaining = seconds - elapsed;

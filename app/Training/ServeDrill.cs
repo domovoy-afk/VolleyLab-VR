@@ -14,7 +14,9 @@ public partial class ServeDrill : Node3D
     private const int TraceCapacity = 360;
     private static readonly JsonSerializerOptions TraceJson = new() { IncludeFields = true };
     private sealed record TraceFrame(float Step, string Before, string After, N.Vector3 Ball,
-        N.Vector3 Head, ContactSurface? Platform, string PoseState, bool Fresh, float SampleAge);
+        N.Vector3 Head, ContactSurface? Platform, string PoseState, bool Fresh, float SampleAge,
+        bool SweepChecked, float? HitFraction, float? StopFraction);
+    private sealed record ServeTrace(int DroppedFrames, TraceFrame[] Frames);
 
     private readonly ServeTrial _trial = new();
     private MeshInstance3D _ball = null!;
@@ -103,8 +105,10 @@ public partial class ServeDrill : Node3D
             trace.Dequeue();
             _droppedFrames++;
         }
+        var sweep = _trial.LastSweep;
         trace.Enqueue(new(step, before.ToString(), _trial.State.ToString(), _trial.Position,
-            _headPosition, _surface, _poseState.ToString(), fresh, _sampleAge));
+            _headPosition, _surface, _poseState.ToString(), fresh, _sampleAge, sweep.HasValue,
+            sweep?.Hit, sweep is { Limit: var limit } && float.IsFinite(limit) ? limit : null));
         if (_trial.Active)
             return;
 
@@ -124,6 +128,53 @@ public partial class ServeDrill : Node3D
             GD.PushWarning("Не удалось записать журнал подачи");
         _trace = null;
         _tracePath = null;
+    }
+
+    internal static void ReplayLastServe(string path)
+    {
+        using var file = FileAccess.Open(path, FileAccess.ModeFlags.Read);
+        if (file is null || file.GetLength() > 262144)
+        {
+            GD.Print("VolleyLab replay: no readable serve trace");
+            return;
+        }
+
+        ServeTrace? trace;
+        try
+        {
+            trace = JsonSerializer.Deserialize<ServeTrace>(file.GetAsText(), TraceJson);
+        }
+        catch (JsonException)
+        {
+            GD.Print("VolleyLab replay: invalid serve trace");
+            return;
+        }
+        if (trace is not { DroppedFrames: 0, Frames.Length: > 0 and <= TraceCapacity } ||
+            trace.Frames[0] is not { Before: "Countdown", After: "Incoming", Platform: { } launch })
+        {
+            GD.Print("VolleyLab replay: full flight required");
+            return;
+        }
+
+        const float step = 1f / 60;
+        var replay = new ServeTrial();
+        replay.Start(Math.Max(trace.Frames[0].Head.Y, launch.Center.Y + 0.18f), true);
+        for (int i = 0; i < 200 && !replay.WaitingForPlatform; i++)
+            replay.Tick(step, true, null, trace.Frames[0].Head);
+
+        int sweeps = 0, hits = 0;
+        foreach (var frame in trace.Frames)
+        {
+            var collider = frame.Fresh && frame.PoseState == "Recognized" ? frame.Platform : null;
+            replay.Tick(frame.Step, frame.Fresh, collider, frame.Head);
+            if (replay.LastSweep is not { } sweep)
+                continue;
+            sweeps++;
+            if (sweep.Hit.HasValue)
+                hits++;
+        }
+        GD.Print($"VolleyLab replay: original={trace.Frames[^1].After}, replay={replay.State}, " +
+            $"contact={replay.ContactPoint.HasValue}, sweeps={sweeps}, hits={hits}");
     }
 
     private void Draw()

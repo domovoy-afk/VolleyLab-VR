@@ -88,6 +88,8 @@ public partial class TrackingLab : Node3D
         _profiles = CalibrationStorage.Load(_simulated);
         _controls[0].Text = "Калибровка";
         _controls[1].Text = "Лог: выкл.";
+        if (OS.IsDebugBuild() && Array.Exists(OS.GetCmdlineUserArgs(), arg => arg == "--replay-last-serve"))
+            ServeDrill.ReplayLastServe(CalibrationStorage.DiagnosticPath("last-serve.json", _simulated));
     }
 
     public override void _ExitTree()

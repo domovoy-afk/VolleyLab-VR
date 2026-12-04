@@ -29,25 +29,22 @@ public static class PlatformContact
     {
         contact = default;
         var right = surface.Right;
-        Vector3 Local(Vector3 d) => new(Vector3.Dot(d, right),
-            Vector3.Dot(d, surface.Normal), Vector3.Dot(d, surface.Forward));
 
         // Sweep in the translating platform's frame. Orientation is held for one fixed tick.
-        var start = Local(from - surface.Center + movement);
-        var end = Local(to - surface.Center);
+        var start = Local(from - surface.Center + movement, right, surface);
+        var end = Local(to - surface.Center, right, surface);
         if (Outside(start.X, end.X, ContactSurface.HalfWidth + radius) ||
             Outside(start.Y, end.Y, ContactSurface.HalfThickness + radius) ||
             Outside(start.Z, end.Z, ContactSurface.HalfLength + radius))
             return false;
 
+        var travel = end - start;
         float radiusSquared = radius * radius;
-        float Distance(float t) => OffsetToBox(Vector3.Lerp(start, end, t)).LengthSquared();
-
-        float firstHit = 0;
-        if (Distance(0) > radiusSquared)
+        float firstHit = 0f;
+        if (DistanceSquared(start, travel, 0) > radiusSquared)
         {
             float hi = 1;
-            if (Distance(hi) > radiusSquared)
+            if (DistanceSquared(start, travel, hi) > radiusSquared)
             {
                 // Squared distance to the box is convex on the sweep segment.
                 float lo = 0;
@@ -55,13 +52,13 @@ public static class PlatformContact
                 {
                     float a = (2 * lo + hi) / 3;
                     float b = (lo + 2 * hi) / 3;
-                    if (Distance(a) <= Distance(b))
+                    if (DistanceSquared(start, travel, a) <= DistanceSquared(start, travel, b))
                         hi = b;
                     else
                         lo = a;
                 }
                 hi = (lo + hi) * 0.5f;
-                if (Distance(hi) > radiusSquared)
+                if (DistanceSquared(start, travel, hi) > radiusSquared)
                     return false;
             }
 
@@ -69,7 +66,7 @@ public static class PlatformContact
             for (int i = 0; i < 16; i++)
             {
                 float midpoint = (outside + hi) * 0.5f;
-                if (Distance(midpoint) <= radiusSquared)
+                if (DistanceSquared(start, travel, midpoint) <= radiusSquared)
                     hi = midpoint;
                 else
                     outside = midpoint;
@@ -77,11 +74,14 @@ public static class PlatformContact
             firstHit = hi;
         }
 
-        var center = Vector3.Lerp(start, end, firstHit);
-        var offset = OffsetToBox(center);
-        var localNormal = offset.LengthSquared() > 0.000001f
-            ? Vector3.Normalize(offset) : NearestFaceNormal(center);
-        if (Vector3.Dot(end - start, localNormal) >= 0)
+        var center = new Vector3(start.X + travel.X * firstHit, start.Y + travel.Y * firstHit,
+            start.Z + travel.Z * firstHit);
+        var offset = new Vector3(AxisOffset(center.X, ContactSurface.HalfWidth),
+            AxisOffset(center.Y, ContactSurface.HalfThickness), AxisOffset(center.Z, ContactSurface.HalfLength));
+        float lengthSquared = Dot(offset, offset);
+        var localNormal = lengthSquared > 0.000001f
+            ? offset / MathF.Sqrt(lengthSquared) : NearestFaceNormal(center);
+        if (Dot(travel, localNormal) >= 0)
             return false;
 
         contact = new(firstHit,
@@ -102,12 +102,23 @@ public static class PlatformContact
     }
 
     private static bool Outside(float start, float end, float limit) =>
-        Math.Min(start, end) > limit || Math.Max(start, end) < -limit;
+        (start > limit && end > limit) || (start < -limit && end < -limit);
 
-    private static Vector3 OffsetToBox(Vector3 point) => new(
-        point.X - Math.Clamp(point.X, -ContactSurface.HalfWidth, ContactSurface.HalfWidth),
-        point.Y - Math.Clamp(point.Y, -ContactSurface.HalfThickness, ContactSurface.HalfThickness),
-        point.Z - Math.Clamp(point.Z, -ContactSurface.HalfLength, ContactSurface.HalfLength));
+    private static float AxisOffset(float coordinate, float halfExtent) =>
+        coordinate < -halfExtent ? coordinate + halfExtent : coordinate > halfExtent ? coordinate - halfExtent : 0;
+
+    private static float DistanceSquared(Vector3 start, Vector3 travel, float fraction)
+    {
+        float x = AxisOffset(start.X + travel.X * fraction, ContactSurface.HalfWidth);
+        float y = AxisOffset(start.Y + travel.Y * fraction, ContactSurface.HalfThickness);
+        float z = AxisOffset(start.Z + travel.Z * fraction, ContactSurface.HalfLength);
+        return x * x + y * y + z * z;
+    }
+
+    private static float Dot(Vector3 a, Vector3 b) => a.X * b.X + a.Y * b.Y + a.Z * b.Z;
+
+    private static Vector3 Local(Vector3 delta, Vector3 right, ContactSurface surface) =>
+        new(Dot(delta, right), Dot(delta, surface.Normal), Dot(delta, surface.Forward));
 
     public static Vector3 Bounce(Vector3 incoming, Vector3 normal, Vector3 surfaceVelocity)
     {

@@ -103,6 +103,18 @@ Require(PlatformContact.TrySweep(new(0.16f, 2, 0), new(0.16f, 0, 0), surface, Ve
     edge.Normal.X > 0.4f && edge.Normal.Y > 0.4f, "grazing sphere deflects on the platform edge");
 Require(PlatformContact.TrySweep(new(0, 1.4f, 0), new(0, 1.3f, 0), surface with { Center = new(0, 1.25f, 0) },
     new(0, 0.25f, 0), 0.1f, out _), "sweep includes platform translation");
+var questFace = new ContactSurface(new(-0.07025091f, 1.4912257f, -0.30815712f),
+    new(-0.06598366f, 0.9962321f, 0.056283027f), new(0.06904157f, 0.060829066f, -0.9957576f));
+Require(PlatformContact.TrySweep(new(-0.05178483f, 1.7007213f, -0.45132643f), new(-0.05249421f, 1.5937419f, -0.38970077f),
+    questFace, questFace.Center - new Vector3(-0.07131302f, 1.491948f, -0.311271f),
+    ServeTrial.BallRadius, out var questFaceHit) && questFaceHit.Fraction is > 0.86f and < 0.90f &&
+    Vector3.Dot(questFaceHit.Normal, questFace.Normal) > 0.999f, "first Quest trace reaches the upper face");
+var questEdge = new ContactSurface(new(0.0074662548f, 1.5100724f, -0.18570358f),
+    new(-0.023721574f, 0.9957055f, 0.08948679f), new(0.14214373f, 0.091961846f, -0.9855649f));
+Require(PlatformContact.TrySweep(new(0.016062086f, 1.6807644f, -0.383341f), new(0.016279142f, 1.5722361f, -0.32162943f),
+    questEdge, questEdge.Center - new Vector3(0.009036768f, 1.5125359f, -0.19268353f),
+    ServeTrial.BallRadius, out var questEdgeHit) && questEdgeHit.Fraction is > 0.49f and < 0.51f &&
+    questEdgeHit.Normal.Z < -0.3f, "second Quest trace reaches the rounded contact at the front edge");
 var bounce = PlatformContact.Bounce(new(1, -4, 0), Vector3.UnitY, Vector3.Zero);
 Require(bounce.Y > 0 && bounce.Length() < new Vector3(1, -4, 0).Length(), "stationary platform dissipates energy");
 var tiltedNormal = Vector3.Normalize(new Vector3(0, 1, -0.62f));
