@@ -143,6 +143,7 @@ public partial class TrackingLab : Node3D
             case Key.Space when _training || _blocking: Activate(0); break;
             case Key.Key6: _simulation = 6; break;
             case Key.Key7: _simulation = 7; break;
+            case Key.Key8: _simulation = 8; break;
         }
     }
 
@@ -215,14 +216,15 @@ public partial class TrackingLab : Node3D
         if (_simulation == 4 || (_simulation == 3 && left))
             return default;
         float sign = left ? -1 : 1;
-        if (_simulation == 7)
+        if (_simulation is 7 or 8)
         {
             var palm = StandingPosition + new Vector3(sign * 0.19f, HeadPosition.Y - 0.08f, -0.63f);
+            var fingerDirection = _simulation == 8 ? new Vector3(0, 0.42f, 0.91f).Normalized() : Vector3.Up;
             joints[0] = palm;
-            joints[1] = palm - Vector3.Up * 0.08f;
-            joints[7] = palm + new Vector3(-sign * 0.04f, 0.065f, 0);
-            joints[12] = palm + new Vector3(0, 0.09f, 0);
-            joints[22] = palm + new Vector3(sign * 0.04f, 0.06f, 0);
+            joints[1] = palm - fingerDirection * 0.08f;
+            joints[7] = palm + fingerDirection * 0.065f - Vector3.Right * (sign * 0.04f);
+            joints[12] = palm + fingerDirection * 0.09f;
+            joints[22] = palm + fingerDirection * 0.065f + Vector3.Right * (sign * 0.04f);
             return new(OpenXrHands.ToNumerics(joints[1]!.Value), N.Quaternion.Identity, PoseSource.Simulated);
         }
         float gap = _simulation == 2 ? 0.19f : 0.035f;
@@ -316,7 +318,8 @@ public partial class TrackingLab : Node3D
             if (index == 1)
                 _block.Reset();
             else if (_simulated || _focused)
-                _block.Start(HeadPosition.Y);
+                _block.Start(HeadPosition.Y,
+                    _logging ? CalibrationStorage.DiagnosticPath("last-block.json", _simulated) : null);
             return;
         }
 
@@ -399,7 +402,8 @@ public partial class TrackingLab : Node3D
         if (_blocking)
         {
             _status.Modulate = new Color("dcf4ff");
-            _status.Text = $"Блок с места · без прыжка\n{_block.Status}\n{_block.PoseStatus}";
+            var log = _logging ? "\nЛог вкл." : "";
+            _status.Text = $"Блок с места · без прыжка\n{_block.Status}\n{_block.PoseStatus}{log}";
             return;
         }
         string mode = _simulated ? "СИМУЛЯЦИЯ | 1–6 позы · C захват · T площадка" :

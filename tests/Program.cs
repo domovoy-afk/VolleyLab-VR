@@ -234,22 +234,25 @@ var leftPalm = ContactSurface.Create(new(-0.19f, 1.51f, -0.63f), new(0, 0.18f, -
 var rightPalm = leftPalm with { Center = leftPalm.Center with { X = 0.19f } };
 block.Start(testHead.Y);
 for (int i = 0; i < 220; i++)
-    block.Tick(1f / 60, testHead, false, leftPalm, rightPalm);
+    block.Tick(1f / 60, testHead, false, leftPalm, rightPalm, true);
 Require(block.State == BlockState.Waiting && block.Countdown == 0, "block waits for fresh hands");
-block.Tick(1f / 60, testHead, true, leftPalm, rightPalm);
+block.Tick(1f / 60, testHead, true, leftPalm, rightPalm, false);
+Require(block.State == BlockState.Waiting, "block waits for the starting pose even with both hands tracked");
+block.Tick(1f / 60, testHead, true, leftPalm, rightPalm, true);
 for (int i = 0; i < 180 && block.Active; i++)
-    block.Tick(1f / 60, testHead, true, leftPalm, rightPalm);
+    block.Tick(1f / 60, testHead, true, leftPalm, rightPalm, false);
 Require(block.Contact.HasValue && block.State == BlockState.Returned, "a tilted palm returns the ball over the practice net");
 block.Start(testHead.Y);
 for (int i = 0; i < 220 && block.State == BlockState.Waiting; i++)
-    block.Tick(1f / 60, testHead, true, leftPalm, rightPalm);
+    block.Tick(1f / 60, testHead, true, leftPalm, rightPalm, true);
 for (int i = 0; i < 30 && block.Active; i++)
-    block.Tick(1f / 60, testHead, false, null, null);
+    block.Tick(1f / 60, testHead, false, null, null, false);
 Require(block.State == BlockState.TrackingLost && block.Contact is null, "lost hand tracking cancels the block without a miss");
 block.Start(testHead.Y);
 for (int i = 0; i < 220 && block.State == BlockState.Waiting; i++)
-    block.Tick(1f / 60, testHead, true, leftPalm, rightPalm);
+    block.Tick(1f / 60, testHead, true, leftPalm, rightPalm, true);
 for (int i = 0; i < 180 && block.Active; i++)
-    block.Tick(1f / 60, testHead, true, null, null);
+    block.Tick(1f / 60, testHead, true,
+        leftPalm with { Center = leftPalm.Center + Vector3.UnitX }, rightPalm, false);
 Require(block.State == BlockState.Miss && block.Contact is null, "moving valid palms away produces a miss");
 Console.WriteLine($"{passes} checks passed.");

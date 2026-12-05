@@ -1,11 +1,21 @@
+using System;
+using System.Collections.Generic;
+using System.Text.Json;
 using Godot;
 using VolleyLab.BallPhysics;
 using VolleyLab.Tracking;
+using N = System.Numerics;
 
 namespace VolleyLab.Training;
 
 public partial class BlockDrill : Node3D
 {
+    private const int TraceCapacity = 300;
+    private static readonly JsonSerializerOptions TraceJson = new() { IncludeFields = true };
+    private sealed record TraceFrame(float Step, string Before, string After, N.Vector3 BallFrom,
+        N.Vector3 BallTo, N.Vector3 Head, ContactSurface? Left, ContactSurface? Right, bool Fresh,
+        float? LeftHit, float? RightHit, float? StopFraction);
+
     private readonly BlockTrial _trial = new();
     private MeshInstance3D _ball = null!;
     private MeshInstance3D _contact = null!;
@@ -16,8 +26,9 @@ public partial class BlockDrill : Node3D
     private ContactSurface? _left;
     private ContactSurface? _right;
     private Vector3 _head;
-    private bool _tracked;
     private float _age;
+    private string? _tracePath;
+    private Queue<TraceFrame>? _trace;
 
     public override void _Ready()
     {
@@ -66,29 +77,39 @@ public partial class BlockDrill : Node3D
         _tape.Position = new(0, height, BlockTrial.NetZ);
     }
 
-    public void Start(float height)
+    public void Start(float height, string? tracePath)
     {
+        if (_trial.Active)
+            return;
         _trial.Start(height);
         SetNetHeight(_trial.NetHeight);
+        _tracePath = tracePath;
+        _trace = tracePath is null ? null : new(TraceCapacity);
     }
 
-    public void Reset() => _trial.Reset();
+    public void Reset()
+    {
+        _trial.Reset();
+        _trace = null;
+        _tracePath = null;
+    }
 
     public void InvalidateTracking()
     {
-        _tracked = false;
+        _left = _right = null;
         if (_trial.Active)
             _trial.Reset(interrupted: true);
+        _trace = null;
+        _tracePath = null;
     }
 
     public void Sample(HandPose left, Vector3?[] leftJoints, HandPose right, Vector3?[] rightJoints,
         Vector3 head, bool reliable)
     {
         _head = head - Position;
-        _tracked = reliable && HasPalmJoints(left, leftJoints) && HasPalmJoints(right, rightJoints);
         _age = 0;
-        _left = _tracked ? Palm(leftJoints, true) : null;
-        _right = _tracked ? Palm(rightJoints, false) : null;
+        _left = reliable && HasPalmJoints(left, leftJoints) ? Palm(leftJoints, true) : null;
+        _right = reliable && HasPalmJoints(right, rightJoints) ? Palm(rightJoints, false) : null;
     }
 
     private static bool HasPalmJoints(HandPose hand, Vector3?[] joints) =>
@@ -101,29 +122,70 @@ public partial class BlockDrill : Node3D
         var center = joints[0]!.Value - Position;
         var fingers = joints[12]!.Value - joints[1]!.Value;
         var across = joints[7]!.Value - joints[22]!.Value;
-        var normal = across.Cross(fingers).Normalized() * (left ? -1 : 1);
-        if (normal.Z > -0.5f || fingers.Normalized().Y < 0.55f ||
-            Mathf.Abs(center.X - _head.X) > 0.55f || center.Y < _head.Y - 0.31f ||
-            center.Y > _head.Y + 0.18f || center.Z is < -0.85f or > -0.36f)
+        var cross = across.Cross(fingers);
+        if (cross.LengthSquared() < 0.000001f)
             return null;
 
+        var normal = cross.Normalized() * (left ? -1 : 1);
         return ContactSurface.Create(OpenXrHands.ToNumerics(center),
             OpenXrHands.ToNumerics(normal), OpenXrHands.ToNumerics(fingers));
     }
 
-    private bool Fresh => _tracked && _age <= 0.06f;
+    private bool ReadyPalm(ContactSurface? surface) => surface is { } palm &&
+        palm.Normal.Z <= -0.5f && palm.Forward.Y >= 0.55f &&
+        Mathf.Abs(palm.Center.X - _head.X) <= 0.55f &&
+        palm.Center.Y >= _head.Y - 0.31f && palm.Center.Y <= _head.Y + 0.18f &&
+        palm.Center.Z is >= -0.85f and <= -0.36f;
+
+    private bool Fresh => _age <= 0.06f && _left.HasValue && _right.HasValue;
 
     public override void _PhysicsProcess(double delta)
     {
         _age += (float)delta;
-        _trial.Tick((float)delta, OpenXrHands.ToNumerics(_head), Fresh, _left, _right);
+        bool fresh = Fresh;
+        bool leftReady = ReadyPalm(_left);
+        bool rightReady = ReadyPalm(_right);
+        var before = _trial.State;
+        var from = _trial.Position;
+        var head = OpenXrHands.ToNumerics(_head);
+        _trial.Tick((float)delta, head, fresh, _left, _right, leftReady && rightReady);
+        if (_trace is not null && _trial.State != BlockState.Waiting)
+            TraceStep((float)delta, before, from, head, fresh);
+
         _ball.Visible = _trial.Active;
         _ball.Position = OpenXrHands.ToGodot(_trial.Position);
         _contact.Visible = _trial.Contact.HasValue;
         if (_trial.Contact is { } point)
             _contact.Position = OpenXrHands.ToGodot(point);
-        ShowPalm(_leftShape, Fresh ? _left : null);
-        ShowPalm(_rightShape, Fresh ? _right : null);
+        bool inFlight = _trial.State is BlockState.Incoming or BlockState.Rebounded;
+        ShowPalm(_leftShape, fresh && (inFlight || leftReady) ? _left : null);
+        ShowPalm(_rightShape, fresh && (inFlight || rightReady) ? _right : null);
+    }
+
+    private void TraceStep(float step, BlockState before, N.Vector3 from, N.Vector3 head, bool fresh)
+    {
+        var trace = _trace!;
+        if (trace.Count == TraceCapacity)
+            trace.Dequeue();
+        var sweep = _trial.LastSweep;
+        trace.Enqueue(new(step, before.ToString(), _trial.State.ToString(), from, _trial.Position,
+            head, _left, _right, fresh, sweep?.Left, sweep?.Right, sweep?.Stop));
+        if (_trial.Active)
+            return;
+
+        using var file = FileAccess.Open(_tracePath!, FileAccess.ModeFlags.Write);
+        if (file is not null)
+            file.StoreString(JsonSerializer.Serialize(new
+            {
+                Version = ProjectSettings.GetSetting("application/config/version").AsString(),
+                RecordedAt = DateTimeOffset.UtcNow,
+                _trial.Contact,
+                Frames = trace
+            }, TraceJson));
+        else
+            GD.PushWarning("Не удалось записать журнал блока");
+        _trace = null;
+        _tracePath = null;
     }
 
     private static void ShowPalm(MeshInstance3D mesh, ContactSurface? surface)
@@ -136,8 +198,9 @@ public partial class BlockDrill : Node3D
             -OpenXrHands.ToGodot(palm.Forward));
     }
 
-    public string PoseStatus => !Fresh ? "Покажите обе кисти" : _left.HasValue && _right.HasValue
-        ? "Ладони готовы" : "Ладони к сетке · пальцы вверх";
+    public string PoseStatus => !Fresh ? "Покажите обе кисти" :
+        _trial.State is BlockState.Incoming or BlockState.Rebounded ? "Ладони отслеживаются" :
+        ReadyPalm(_left) && ReadyPalm(_right) ? "Ладони готовы" : "Ладони к сетке · пальцы вверх";
 
     public string Status => _trial.Paused ? "Пауза · верните кисти" : _trial.State switch
     {

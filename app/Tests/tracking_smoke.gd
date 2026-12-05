@@ -154,9 +154,18 @@ func _run() -> void:
 	press(KEY_SPACE)
 	await create_timer(3.55).timeout
 	check("Мяч в полёте" in status.text, "block launches a single ball")
+	press(KEY_8)
 	await create_timer(2.0).timeout
 	check("Блок · мяч вернулся за сетку" in status.text or "Контакт · мяч остался вне зоны блока" in status.text,
-		"block gives the final contact result: " + status.text.replace("\n", " | "))
+		"a palm that tilts during flight still blocks the ball: " + status.text.replace("\n", " | "))
+	var block_trace = JSON.parse_string(FileAccess.get_file_as_string(directory.path_join("last-block.json")))
+	var hit_logged := false
+	if block_trace is Dictionary:
+		for frame in block_trace.get("Frames", []):
+			if frame.After == "Rebounded" and frame.LeftHit != null and frame.Fresh:
+				hit_logged = true
+				break
+	check(hit_logged and block_trace.get("Contact") is Dictionary, "opt-in block trace records the resolved left-palm collision")
 	press(KEY_T)
 	await create_timer(0.3).timeout
 	check(not block.visible and "Образцы 2/3" in status.text, "block exits to the existing calibration")

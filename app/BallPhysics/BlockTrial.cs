@@ -14,11 +14,14 @@ internal sealed class BlockTrial
     private Vector3 _velocity;
     private float _countdown;
     private float _lostTime;
+    private ContactSurface? _previousLeft;
+    private ContactSurface? _previousRight;
 
     public BlockState State { get; private set; }
     public Vector3 Position { get; private set; }
     public Vector3? Contact { get; private set; }
     public float NetHeight { get; private set; }
+    internal (float? Left, float? Right, float Stop)? LastSweep { get; private set; }
     public bool Active => State is BlockState.Waiting or BlockState.Incoming or BlockState.Rebounded;
     public bool Paused => _lostTime > 0 && State == BlockState.Incoming;
     public int Countdown => (int)MathF.Ceiling(_countdown);
@@ -34,6 +37,7 @@ internal sealed class BlockTrial
         Contact = null;
         _countdown = ServeTrial.PreparationSeconds;
         _lostTime = 0;
+        _previousLeft = _previousRight = null;
         State = BlockState.Waiting;
     }
 
@@ -43,26 +47,31 @@ internal sealed class BlockTrial
         Contact = null;
     }
 
-    public void Tick(float seconds, Vector3 head, bool tracked, ContactSurface? left, ContactSurface? right)
+    public void Tick(float seconds, Vector3 head, bool tracked, ContactSurface? left, ContactSurface? right,
+        bool readyToLaunch)
     {
+        LastSweep = null;
         if (!Active || seconds is <= 0 or > 0.05f || !float.IsFinite(seconds))
             return;
 
         if (State == BlockState.Waiting)
         {
             _countdown = Math.Max(0, _countdown - seconds);
-            if (_countdown > 0 || !tracked || left is not { } l || right is not { })
+            if (_countdown > 0 || !tracked || !readyToLaunch || left is not { } l || right is not { })
                 return;
 
             const float flight = 0.78f;
             Vector3 aim = l.Center + l.Normal * 0.03f;
             _velocity = (aim - Position - Gravity * (0.5f * flight * flight)) / flight;
+            _previousLeft = left;
+            _previousRight = right;
             State = BlockState.Incoming;
             return;
         }
 
         if (State == BlockState.Incoming && !tracked)
         {
+            _previousLeft = _previousRight = null;
             _lostTime += seconds;
             if (_lostTime >= 0.35f)
                 State = BlockState.TrackingLost;
@@ -75,15 +84,22 @@ internal sealed class BlockTrial
         if (State == BlockState.Incoming)
         {
             float stop = ServeTrial.PlayerStopFraction(from, to, head);
-            var first = left is { } l ? Hit(from, to, l) : null;
-            var second = right is { } r ? Hit(from, to, r) : null;
-            var earliest = first is { } a && (second is null || a.Fraction <= second.Value.Fraction) ? first : second;
+            var leftMotion = Movement(_previousLeft, left, seconds);
+            var rightMotion = Movement(_previousRight, right, seconds);
+            var first = left is { } l ? Hit(from, to, l, leftMotion) : null;
+            var second = right is { } r ? Hit(from, to, r, rightMotion) : null;
+            _previousLeft = left;
+            _previousRight = right;
+            LastSweep = (first?.Fraction, second?.Fraction, Math.Min(stop, 1));
+            bool hitLeftFirst = first is { } a && (second is null || a.Fraction <= second.Value.Fraction);
+            var earliest = hitLeftFirst ? first : second;
             if (earliest is { } hit && hit.Fraction <= stop)
             {
                 Position = Vector3.Lerp(from, to, hit.Fraction);
                 Contact = Position - hit.Normal * ServeTrial.BallRadius;
+                var motion = hitLeftFirst ? leftMotion : rightMotion;
                 _velocity = PlatformContact.Bounce(_velocity + Gravity * (seconds * hit.Fraction),
-                    hit.Normal, Vector3.Zero);
+                    hit.Normal, motion / seconds);
                 State = BlockState.Rebounded;
                 return;
             }
@@ -113,7 +129,18 @@ internal sealed class BlockTrial
         _velocity += Gravity * seconds;
     }
 
-    private static BallContact? Hit(Vector3 from, Vector3 to, ContactSurface palm) =>
-        PlatformContact.TrySweep(from, to, palm, Vector3.Zero, ServeTrial.BallRadius, PalmHalfSize, out var hit)
+    private static Vector3 Movement(ContactSurface? previous, ContactSurface? current, float seconds)
+    {
+        if (previous is not { } before || current is not { } now)
+            return Vector3.Zero;
+
+        var movement = now.Center - before.Center;
+        float maxDistance = 3.0f * seconds;
+        return movement.LengthSquared() <= maxDistance * maxDistance &&
+            Vector3.Dot(before.Normal, now.Normal) >= 0.9f ? movement : Vector3.Zero;
+    }
+
+    private static BallContact? Hit(Vector3 from, Vector3 to, ContactSurface palm, Vector3 movement) =>
+        PlatformContact.TrySweep(from, to, palm, movement, ServeTrial.BallRadius, PalmHalfSize, out var hit)
             ? hit : null;
 }
