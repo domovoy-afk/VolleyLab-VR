@@ -144,6 +144,7 @@ public partial class TrackingLab : Node3D
             case Key.Key6: _simulation = 6; break;
             case Key.Key7: _simulation = 7; break;
             case Key.Key8: _simulation = 8; break;
+            case Key.Key9: _simulation = 9; break;
         }
     }
 
@@ -216,9 +217,10 @@ public partial class TrackingLab : Node3D
         if (_simulation == 4 || (_simulation == 3 && left))
             return default;
         float sign = left ? -1 : 1;
-        if (_simulation is 7 or 8)
+        if (_simulation is 7 or 8 or 9)
         {
-            var palm = StandingPosition + new Vector3(sign * 0.19f, HeadPosition.Y - 0.08f, -0.63f);
+            float palmHeight = HeadPosition.Y + (_simulation == 9 ? 0.55f : -0.08f);
+            var palm = StandingPosition + new Vector3(sign * 0.19f, palmHeight, -0.63f);
             var fingerDirection = _simulation == 8 ? new Vector3(0, 0.42f, 0.91f).Normalized() : Vector3.Up;
             joints[0] = palm;
             joints[1] = palm - fingerDirection * 0.08f;
@@ -365,7 +367,7 @@ public partial class TrackingLab : Node3D
         _panel.Position = exercise ? origin + new Vector3(-1.25f, 1.70f, -2.65f) : new Vector3(0, 1.52f, -2);
         _title.Text = blocking ? "VOLLEYLAB  /  БЛОК" : enabled ? "VOLLEYLAB  /  ПРИЁМ ПОДАЧИ" : "VOLLEYLAB  /  ДИАГНОСТИКА";
         _controls[0].Text = blocking ? "Пуск" : enabled ? "Подать" : "Калибровка";
-        _controls[1].Text = blocking ? "Сброс" : enabled ? "Сброс серии" : (_logging ? "Лог: вкл." : "Лог: выкл.");
+        _controls[1].Text = exercise ? "Сброс серии" : (_logging ? "Лог: вкл." : "Лог: выкл.");
         _controls[2].Text = exercise ? "Диагностика" : "Площадка";
         _controls[3].Visible = !exercise;
         _controls[0].Position = _controls[0].Position with { X = exercise ? -0.64f : -0.75f };
@@ -402,8 +404,9 @@ public partial class TrackingLab : Node3D
         if (_blocking)
         {
             _status.Modulate = new Color("dcf4ff");
+            _controls[0].Text = _block.StartLabel;
             var log = _logging ? "\nЛог вкл." : "";
-            _status.Text = $"Блок с места · без прыжка\n{_block.Status}\n{_block.PoseStatus}{log}";
+            _status.Text = $"Блок с места · без прыжка\n{_block.Status}\n{_block.PoseStatus}\n{_block.SeriesStatus}{log}";
             return;
         }
         string mode = _simulated ? "СИМУЛЯЦИЯ | 1–6 позы · C захват · T площадка" :

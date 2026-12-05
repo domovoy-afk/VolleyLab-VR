@@ -19,7 +19,7 @@ public partial class ServeDrill : Node3D
     private sealed record ServeTrace(int DroppedFrames, TraceFrame[] Frames);
 
     private readonly ServeTrial _trial = new();
-    private readonly ReceptionSeries _series = new();
+    private readonly TrainingSeries _series = new();
     private MeshInstance3D _ball = null!;
     private MeshInstance3D _shadow = null!;
     private MeshInstance3D _landing = null!;
@@ -226,9 +226,9 @@ public partial class ServeDrill : Node3D
         get
         {
             int current = _trial.Active || Retrying ? _series.Completed + 1 : Math.Max(1, _series.Completed);
-            string progress = _series.Finished ? $"Итог {ReceptionSeries.Length}/{ReceptionSeries.Length}" :
-                $"Подача {current}/{ReceptionSeries.Length}";
-            return $"{progress} · Принято {_series.Received} · В цель {_series.OnTarget}";
+            string progress = _series.Finished ? $"Итог {TrainingSeries.Length}/{TrainingSeries.Length}" :
+                $"Подача {current}/{TrainingSeries.Length}";
+            return $"{progress} · Принято {_series.Contacts} · В цель {_series.Successes}";
         }
     }
 

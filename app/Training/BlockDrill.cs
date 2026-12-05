@@ -17,6 +17,7 @@ public partial class BlockDrill : Node3D
         float? LeftHit, float? RightHit, float? StopFraction);
 
     private readonly BlockTrial _trial = new();
+    private readonly TrainingSeries _series = new();
     private MeshInstance3D _ball = null!;
     private MeshInstance3D _contact = null!;
     private MeshInstance3D _net = null!;
@@ -79,9 +80,11 @@ public partial class BlockDrill : Node3D
 
     public void Start(float height, string? tracePath)
     {
-        if (_trial.Active)
+        if (_trial.Active || !float.IsFinite(height))
             return;
-        _trial.Start(height);
+        if (_series.Finished)
+            _series.Reset();
+        _trial.Start(height, aimRight: _series.Completed % 2 == 1);
         SetNetHeight(_trial.NetHeight);
         _tracePath = tracePath;
         _trace = tracePath is null ? null : new(TraceCapacity);
@@ -90,6 +93,7 @@ public partial class BlockDrill : Node3D
     public void Reset()
     {
         _trial.Reset();
+        _series.Reset();
         _trace = null;
         _tracePath = null;
     }
@@ -149,6 +153,8 @@ public partial class BlockDrill : Node3D
         var from = _trial.Position;
         var head = OpenXrHands.ToNumerics(_head);
         _trial.Tick((float)delta, head, fresh, _left, _right, leftReady && rightReady);
+        if (_trial.State != before)
+            _series.Record(_trial.State);
         if (_trace is not null && _trial.State != BlockState.Waiting)
             TraceStep((float)delta, before, from, head, fresh);
 
@@ -202,6 +208,20 @@ public partial class BlockDrill : Node3D
         _trial.State is BlockState.Incoming or BlockState.Rebounded ? "Ладони отслеживаются" :
         ReadyPalm(_left) && ReadyPalm(_right) ? "Ладони готовы" : "Ладони к сетке · пальцы вверх";
 
+    public string StartLabel => _series.Finished ? "Новая серия" : _trial.State == BlockState.TrackingLost ? "Повтор" :
+        !_trial.Active && _series.Completed > 0 ? "Следующая" : "Пуск";
+
+    public string SeriesStatus
+    {
+        get
+        {
+            int current = _trial.Active || _trial.State == BlockState.TrackingLost
+                ? _series.Completed + 1 : Math.Max(1, _series.Completed);
+            string progress = $"{(_series.Finished ? "Итог" : "Атака")} {current}/{TrainingSeries.Length}";
+            return $"{progress} · Касания {_series.Contacts} · За сетку {_series.Successes}";
+        }
+    }
+
     public string Status => _trial.Paused ? "Пауза · верните кисти" : _trial.State switch
     {
         BlockState.Waiting when _trial.Countdown > 0 => $"Мяч через {_trial.Countdown} с",
@@ -211,7 +231,7 @@ public partial class BlockDrill : Node3D
         BlockState.Returned => "Блок · мяч вернулся за сетку",
         BlockState.Outside => "Контакт · мяч остался вне зоны блока",
         BlockState.Miss => "Промах · без контакта",
-        BlockState.TrackingLost => "Трекинг потерян · можно повторить",
+        BlockState.TrackingLost => "Трекинг потерян · выберите «Повтор»",
         _ => "Выберите «Пуск»"
     };
 }

@@ -212,23 +212,31 @@ Require(headTrial.StoppedNearPlayer && headTrial.ContactPoint is null &&
 closeTrial.Reset();
 Require(closeTrial.ContactPoint is null && !closeTrial.StoppedNearPlayer, "reset clears contact evidence");
 
-var series = new ReceptionSeries();
+var series = new TrainingSeries();
 series.Record(ServeState.Rebounded);
 series.Record(ServeState.TrackingLost);
-Require(series.Completed == 0 && series.Received == 0, "an unfinished or interrupted serve adds no score");
+Require(series.Completed == 0 && series.Contacts == 0, "an unfinished or interrupted serve adds no score");
 series.Record(ServeState.Target);
 series.Record(ServeState.Outside);
 series.Record(ServeState.Miss);
-Require(series.Completed == 3 && series.Received == 2 && series.OnTarget == 1,
+Require(series.Completed == 3 && series.Contacts == 2 && series.Successes == 1,
     "receptions include both landing outcomes; misses only advance the series");
 series.Record(ServeState.Miss);
 series.Record(ServeState.Target);
 series.Record(ServeState.Target);
-Require(series.Finished && series.Completed == 5 && series.Received == 3 && series.OnTarget == 2,
+Require(series.Finished && series.Completed == 5 && series.Contacts == 3 && series.Successes == 2,
     "series stops counting after its fifth result");
 series.Reset();
-Require(!series.Finished && series.Completed == 0 && series.Received == 0 && series.OnTarget == 0,
+Require(!series.Finished && series.Completed == 0 && series.Contacts == 0 && series.Successes == 0,
     "reset clears the whole series");
+series.Record(BlockState.Rebounded);
+series.Record(BlockState.TrackingLost);
+Require(series.Completed == 0 && series.Contacts == 0, "an unfinished or interrupted attack does not count");
+series.Record(BlockState.Outside);
+series.Record(BlockState.Returned);
+series.Record(BlockState.Miss);
+Require(series.Completed == 3 && series.Contacts == 2 && series.Successes == 1,
+    "block scoring distinguishes a contact from a return over the net");
 var block = new BlockTrial();
 var leftPalm = ContactSurface.Create(new(-0.19f, 1.51f, -0.63f), new(0, 0.18f, -1), Vector3.UnitY);
 var rightPalm = leftPalm with { Center = leftPalm.Center with { X = 0.19f } };

@@ -166,6 +166,56 @@ func _run() -> void:
 				hit_logged = true
 				break
 	check(hit_logged and block_trace.get("Contact") is Dictionary, "opt-in block trace records the resolved left-palm collision")
+	check("Атака 1/5 · Касания 1 · За сетку 1" in status.text and
+		lab.get_node("Panel/Calibration").text == "Следующая", "first block records a contact and return")
+	press(KEY_7)
+	await create_timer(0.35).timeout
+	press(KEY_SPACE)
+	await create_timer(3.55).timeout
+	press(KEY_4)
+	await create_timer(0.55).timeout
+	check("Атака 2/5 · Касания 1 · За сетку 1" in status.text and
+		lab.get_node("Panel/Calibration").text == "Повтор", "tracking loss keeps the attack number and score")
+	press(KEY_7)
+	await create_timer(0.35).timeout
+	press(KEY_SPACE)
+	await create_timer(3.55).timeout
+	press(KEY_8)
+	await create_timer(1.7).timeout
+	block_trace = JSON.parse_string(FileAccess.get_file_as_string(directory.path_join("last-block.json")))
+	var right_hit := false
+	if block_trace is Dictionary:
+		for frame in block_trace.get("Frames", []):
+			if frame.After == "Rebounded" and frame.RightHit != null:
+				right_hit = true
+				break
+	check(right_hit and "Атака 2/5 · Касания 2 · За сетку 2" in status.text,
+		"retry keeps the right-side attack and counts it once")
+	press(KEY_7)
+	await create_timer(0.35).timeout
+	press(KEY_SPACE)
+	await create_timer(3.55).timeout
+	press(KEY_9)
+	await create_timer(2.0).timeout
+	check("Промах · без контакта" in status.text and "Атака 3/5 · Касания 2 · За сетку 2" in status.text,
+		"a missed block still consumes one attack")
+	for i in range(2):
+		press(KEY_7)
+		await create_timer(0.35).timeout
+		press(KEY_SPACE)
+		await create_timer(3.55).timeout
+		press(KEY_8)
+		await create_timer(1.7).timeout
+	check("Итог 5/5 · Касания 4 · За сетку 4" in status.text and
+		lab.get_node("Panel/Calibration").text == "Новая серия", "the block series ends after five results")
+	press(KEY_SPACE)
+	await create_timer(0.35).timeout
+	check("Атака 1/5 · Касания 0 · За сетку 0" in status.text and "Мяч через" in status.text,
+		"new block series starts at zero")
+	press(KEY_L)
+	await create_timer(0.35).timeout
+	check("Выберите «Пуск»" in status.text and "Атака 1/5 · Касания 0 · За сетку 0" in status.text,
+		"reset cancels the current attack and clears the block series")
 	press(KEY_T)
 	await create_timer(0.3).timeout
 	check(not block.visible and "Образцы 2/3" in status.text, "block exits to the existing calibration")

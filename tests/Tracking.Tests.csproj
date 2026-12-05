@@ -10,6 +10,6 @@
     <Compile Include="../app/BallPhysics/BlockTrial.cs" Link="BlockTrial.cs" />
     <Compile Include="../app/BallPhysics/ServeTrial.cs" Link="ServeTrial.cs" />
     <Compile Include="../app/Calibration/PlatformDetector.cs" Link="PlatformDetector.cs" />
-    <Compile Include="../app/Training/ReceptionSeries.cs" Link="ReceptionSeries.cs" />
+    <Compile Include="../app/Training/TrainingSeries.cs" Link="TrainingSeries.cs" />
   </ItemGroup>
 </Project>
