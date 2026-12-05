@@ -22,6 +22,8 @@ public partial class BlockDrill : Node3D
     private MeshInstance3D _contact = null!;
     private MeshInstance3D _net = null!;
     private MeshInstance3D _tape = null!;
+    private MeshInstance3D _westPost = null!;
+    private MeshInstance3D _eastPost = null!;
     private MeshInstance3D _leftShape = null!;
     private MeshInstance3D _rightShape = null!;
     private ContactSurface? _left;
@@ -37,7 +39,11 @@ public partial class BlockDrill : Node3D
             new Color("fff0d6"));
         _contact = AddMesh(new SphereMesh { Radius = 0.028f, Height = 0.056f }, new Color("ff9c40"));
         _net = AddMesh(new BoxMesh(), new Color(0.35f, 0.66f, 0.82f, 0.20f));
+        _net.MaterialOverride = new ShaderMaterial { Shader = GD.Load<Shader>("res://Arena/PracticeNet.gdshader") };
         _tape = AddMesh(new BoxMesh { Size = new(2 * BlockTrial.NetHalfWidth, 0.027f, 0.02f) }, new Color("b8e4ff"));
+        var post = new CylinderMesh { TopRadius = 0.055f, BottomRadius = 0.055f, RadialSegments = 12 };
+        _westPost = AddMesh(post, new Color("26767f"));
+        _eastPost = AddMesh(post, new Color("26767f"));
         var palm = new BoxMesh { Size = OpenXrHands.ToGodot(BlockTrial.PalmHalfSize * 2) };
         _leftShape = AddMesh(palm, new Color(0.3f, 1, 0.65f, 0.35f));
         _rightShape = AddMesh(palm, new Color(0.3f, 1, 0.65f, 0.35f));
@@ -76,6 +82,9 @@ public partial class BlockDrill : Node3D
         ((BoxMesh)_net.Mesh).Size = new(2 * BlockTrial.NetHalfWidth, height, 0.012f);
         _net.Position = new(0, height * 0.5f, BlockTrial.NetZ);
         _tape.Position = new(0, height, BlockTrial.NetZ);
+        ((CylinderMesh)_westPost.Mesh).Height = height + 0.06f;
+        _westPost.Position = new(-BlockTrial.NetHalfWidth, (height + 0.06f) / 2, BlockTrial.NetZ);
+        _eastPost.Position = new(BlockTrial.NetHalfWidth, (height + 0.06f) / 2, BlockTrial.NetZ);
     }
 
     public void Start(float height, string? tracePath)
