@@ -144,6 +144,22 @@ func _run() -> void:
 	press(KEY_T)
 	await create_timer(0.3).timeout
 	check(not drill.visible and "Образцы 2/3" in status.text, "return to calibration preserves profiles")
+	press(KEY_B)
+	await create_timer(0.3).timeout
+	var block: Node3D = lab.get_node("Origin/BlockDrill")
+	check(block.visible and not drill.visible and "Выберите «Пуск»" in status.text, "block opens from diagnostics")
+	press(KEY_7)
+	await create_timer(0.5).timeout
+	check("Ладони готовы" in status.text, "block recognizes both simulated palms")
+	press(KEY_SPACE)
+	await create_timer(3.55).timeout
+	check("Мяч в полёте" in status.text, "block launches a single ball")
+	await create_timer(2.0).timeout
+	check("Блок · мяч вернулся за сетку" in status.text or "Контакт · мяч остался вне зоны блока" in status.text,
+		"block gives the final contact result: " + status.text.replace("\n", " | "))
+	press(KEY_T)
+	await create_timer(0.3).timeout
+	check(not block.visible and "Образцы 2/3" in status.text, "block exits to the existing calibration")
 	quit(1 if _failed else 0)
 
 func press(code: Key) -> void:

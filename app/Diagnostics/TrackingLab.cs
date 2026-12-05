@@ -25,6 +25,8 @@ public partial class TrackingLab : Node3D
     private Label3D _title = null!;
     private Node3D _panel = null!;
     private ServeDrill _drill = null!;
+    private BlockDrill _block = null!;
+    private bool _blocking;
     private bool _training;
     private Label3D[] _controls = null!;
     private MeshInstance3D _platform = null!;
@@ -58,8 +60,9 @@ public partial class TrackingLab : Node3D
         _status = _panel.GetNode<Label3D>("Status");
         _title = _panel.GetNode<Label3D>("Title");
         _controls = new[] { _panel.GetNode<Label3D>("Calibration"), _panel.GetNode<Label3D>("Log"),
-            _panel.GetNode<Label3D>("Mode") };
+            _panel.GetNode<Label3D>("Mode"), _panel.GetNode<Label3D>("Block") };
         _drill = origin.GetNode<ServeDrill>("ServeDrill");
+        _block = origin.GetNode<BlockDrill>("BlockDrill");
         _leftDisplay = new HandDisplay(origin);
         _rightDisplay = new HandDisplay(origin);
         _platform = GetNode<MeshInstance3D>("Origin/Platform");
@@ -88,6 +91,7 @@ public partial class TrackingLab : Node3D
         _profiles = CalibrationStorage.Load(_simulated);
         _controls[0].Text = "Калибровка";
         _controls[1].Text = "Лог: выкл.";
+        SetTraining(false);
         if (OS.IsDebugBuild() && Array.Exists(OS.GetCmdlineUserArgs(), arg => arg == "--replay-last-serve"))
             ServeDrill.ReplayLastServe(CalibrationStorage.DiagnosticPath("last-serve.json", _simulated));
     }
@@ -117,6 +121,7 @@ public partial class TrackingLab : Node3D
         _capture.Reset();
         _feedback.Reset();
         _drill.InvalidateTracking();
+        _block.InvalidateTracking();
         _stableTime = 0;
     }
 
@@ -134,8 +139,10 @@ public partial class TrackingLab : Node3D
             case Key.C: Activate(0); break;
             case Key.L: Activate(1); break;
             case Key.T: Activate(2); break;
-            case Key.Space when _training: Activate(0); break;
+            case Key.B: Activate(3); break;
+            case Key.Space when _training || _blocking: Activate(0); break;
             case Key.Key6: _simulation = 6; break;
+            case Key.Key7: _simulation = 7; break;
         }
     }
 
@@ -166,6 +173,8 @@ public partial class TrackingLab : Node3D
         bool trackingAvailable = pose.HasValue && reliable;
         if (_training)
             _drill.Sample(pose, measuredState, trackingAvailable, head);
+        if (_blocking)
+            _block.Sample(left, _leftJoints, right, _rightJoints, head, reliable);
         var (state, visualPose) = _feedback.Update(pose, measuredState, seconds);
         var color = state switch
         {
@@ -176,7 +185,7 @@ public partial class TrackingLab : Node3D
         };
         _leftDisplay.Show(_leftJoints, left, leftArm, color);
         _rightDisplay.Show(_rightJoints, right, rightArm, color);
-        DrawPlatform(visualPose, state, color);
+        DrawPlatform(_blocking ? null : visualPose, state, color);
         _refresh += seconds;
         if (state != _lastStatus || _refresh >= 0.12f)
         {
@@ -197,7 +206,7 @@ public partial class TrackingLab : Node3D
         if (!_simulated)
         {
             if (_focused)
-                return OpenXrHands.Read(left, joints);
+                return OpenXrHands.Read(left, joints, _blocking);
             Array.Clear(joints);
             return default;
         }
@@ -206,6 +215,16 @@ public partial class TrackingLab : Node3D
         if (_simulation == 4 || (_simulation == 3 && left))
             return default;
         float sign = left ? -1 : 1;
+        if (_simulation == 7)
+        {
+            var palm = StandingPosition + new Vector3(sign * 0.19f, HeadPosition.Y - 0.08f, -0.63f);
+            joints[0] = palm;
+            joints[1] = palm - Vector3.Up * 0.08f;
+            joints[7] = palm + new Vector3(-sign * 0.04f, 0.065f, 0);
+            joints[12] = palm + new Vector3(0, 0.09f, 0);
+            joints[22] = palm + new Vector3(sign * 0.04f, 0.06f, 0);
+            return new(OpenXrHands.ToNumerics(joints[1]!.Value), N.Quaternion.Identity, PoseSource.Simulated);
+        }
         float gap = _simulation == 2 ? 0.19f : 0.035f;
         float height = _simulation is 5 or 6 ? 1.19f : 1.34f;
         var wrist = StandingPosition + new Vector3(sign * gap, height, -0.52f);
@@ -252,6 +271,8 @@ public partial class TrackingLab : Node3D
         for (int i = 0; i < _controls.Length; i++)
         {
             var label = _controls[i];
+            if (!label.Visible)
+                continue;
             var from = label.ToLocal(_head.GlobalPosition);
             var to = label.ToLocal(_head.GlobalPosition - _head.GlobalBasis.Z);
             if (MathF.Abs(to.Z - from.Z) < 0.0001f)
@@ -281,7 +302,21 @@ public partial class TrackingLab : Node3D
     {
         if (index == 2)
         {
-            SetTraining(!_training);
+            SetTraining(!_training && !_blocking);
+            return;
+        }
+        if (index == 3)
+        {
+            if (!_training && !_blocking)
+                SetTraining(false, blocking: true);
+            return;
+        }
+        if (_blocking)
+        {
+            if (index == 1)
+                _block.Reset();
+            else if (_simulated || _focused)
+                _block.Start(HeadPosition.Y);
             return;
         }
 
@@ -314,18 +349,25 @@ public partial class TrackingLab : Node3D
         _message = "";
     }
 
-    private void SetTraining(bool enabled)
+    private void SetTraining(bool enabled, bool blocking = false)
     {
         _training = enabled;
+        _blocking = blocking;
         _capturing = false;
         _capture.Reset();
-        var origin = enabled ? StandingPosition : Vector3.Zero;
+        bool exercise = enabled || blocking;
+        var origin = exercise ? StandingPosition : Vector3.Zero;
         _drill.SetActive(enabled, origin);
-        _panel.Position = enabled ? origin + new Vector3(-1.25f, 1.70f, -2.65f) : new Vector3(0, 1.52f, -2);
-        _title.Text = enabled ? "VOLLEYLAB  /  ПРИЁМ ПОДАЧИ" : "VOLLEYLAB  /  ДИАГНОСТИКА";
-        _controls[0].Text = enabled ? "Подать" : "Калибровка";
-        _controls[1].Text = enabled ? "Сброс серии" : (_logging ? "Лог: вкл." : "Лог: выкл.");
-        _controls[2].Text = enabled ? "Диагностика" : "Площадка";
+        _block.SetActive(blocking, origin, HeadPosition.Y);
+        _panel.Position = exercise ? origin + new Vector3(-1.25f, 1.70f, -2.65f) : new Vector3(0, 1.52f, -2);
+        _title.Text = blocking ? "VOLLEYLAB  /  БЛОК" : enabled ? "VOLLEYLAB  /  ПРИЁМ ПОДАЧИ" : "VOLLEYLAB  /  ДИАГНОСТИКА";
+        _controls[0].Text = blocking ? "Пуск" : enabled ? "Подать" : "Калибровка";
+        _controls[1].Text = blocking ? "Сброс" : enabled ? "Сброс серии" : (_logging ? "Лог: вкл." : "Лог: выкл.");
+        _controls[2].Text = exercise ? "Диагностика" : "Площадка";
+        _controls[3].Visible = !exercise;
+        _controls[0].Position = _controls[0].Position with { X = exercise ? -0.64f : -0.75f };
+        _controls[1].Position = _controls[1].Position with { X = exercise ? 0 : -0.25f };
+        _controls[2].Position = _controls[2].Position with { X = exercise ? 0.63f : 0.25f };
         _gazeTarget = -1;
         _refresh = 0.12f;
     }
@@ -354,6 +396,12 @@ public partial class TrackingLab : Node3D
     private void UpdateStatus(PlatformPose? p, PlatformState state, HandPose left, HandPose right,
         ArmPose leftArm, ArmPose rightArm, Color color)
     {
+        if (_blocking)
+        {
+            _status.Modulate = new Color("dcf4ff");
+            _status.Text = $"Блок с места · без прыжка\n{_block.Status}\n{_block.PoseStatus}";
+            return;
+        }
         string mode = _simulated ? "СИМУЛЯЦИЯ | 1–6 позы · C захват · T площадка" :
             GetViewport().UseXR ? (_focused ? "OPENXR | наведите голову на команду" : "OPENXR | сессия без фокуса") :
             "OPENXR недоступен | запустите с --simulate";
@@ -400,7 +448,7 @@ public partial class TrackingLab : Node3D
         if (file is null || file.GetLength() >= 262144)
         {
             _logging = false;
-            if (!_training) _controls[1].Text = "Лог: выкл.";
+            if (!_training && !_blocking) _controls[1].Text = "Лог: выкл.";
             _message = "Лог недоступен или заполнен";
             return;
         }

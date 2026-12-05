@@ -13,7 +13,7 @@ public sealed class OpenXrHands
         XRHandTracker.HandJointFlags.PositionValid | XRHandTracker.HandJointFlags.PositionTracked |
         XRHandTracker.HandJointFlags.OrientationValid | XRHandTracker.HandJointFlags.OrientationTracked;
 
-    public static HandPose Read(bool left, Vector3?[] joints)
+    public static HandPose Read(bool left, Vector3?[] joints, bool requireTrackedJoints = false)
     {
         if (XRServer.GetTracker(left ? Left : Right) is not XRHandTracker { HasTrackingData: true } tracker)
         {
@@ -23,7 +23,10 @@ public sealed class OpenXrHands
         for (int i = 0; i < JointCount; i++)
         {
             var joint = (XRHandTracker.HandJoint)i;
-            bool valid = (tracker.GetHandJointFlags(joint) & XRHandTracker.HandJointFlags.PositionValid) != 0;
+            var required = XRHandTracker.HandJointFlags.PositionValid;
+            if (requireTrackedJoints)
+                required |= XRHandTracker.HandJointFlags.PositionTracked;
+            bool valid = (tracker.GetHandJointFlags(joint) & required) == required;
             var position = valid ? tracker.GetHandJointTransform(joint).Origin : new Vector3(float.NaN, 0, 0);
             joints[i] = position.IsFinite() ? position : null;
         }

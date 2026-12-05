@@ -229,4 +229,27 @@ Require(series.Finished && series.Completed == 5 && series.Received == 3 && seri
 series.Reset();
 Require(!series.Finished && series.Completed == 0 && series.Received == 0 && series.OnTarget == 0,
     "reset clears the whole series");
+var block = new BlockTrial();
+var leftPalm = ContactSurface.Create(new(-0.19f, 1.51f, -0.63f), new(0, 0.18f, -1), Vector3.UnitY);
+var rightPalm = leftPalm with { Center = leftPalm.Center with { X = 0.19f } };
+block.Start(testHead.Y);
+for (int i = 0; i < 220; i++)
+    block.Tick(1f / 60, testHead, false, leftPalm, rightPalm);
+Require(block.State == BlockState.Waiting && block.Countdown == 0, "block waits for fresh hands");
+block.Tick(1f / 60, testHead, true, leftPalm, rightPalm);
+for (int i = 0; i < 180 && block.Active; i++)
+    block.Tick(1f / 60, testHead, true, leftPalm, rightPalm);
+Require(block.Contact.HasValue && block.State == BlockState.Returned, "a tilted palm returns the ball over the practice net");
+block.Start(testHead.Y);
+for (int i = 0; i < 220 && block.State == BlockState.Waiting; i++)
+    block.Tick(1f / 60, testHead, true, leftPalm, rightPalm);
+for (int i = 0; i < 30 && block.Active; i++)
+    block.Tick(1f / 60, testHead, false, null, null);
+Require(block.State == BlockState.TrackingLost && block.Contact is null, "lost hand tracking cancels the block without a miss");
+block.Start(testHead.Y);
+for (int i = 0; i < 220 && block.State == BlockState.Waiting; i++)
+    block.Tick(1f / 60, testHead, true, leftPalm, rightPalm);
+for (int i = 0; i < 180 && block.Active; i++)
+    block.Tick(1f / 60, testHead, true, null, null);
+Require(block.State == BlockState.Miss && block.Contact is null, "moving valid palms away produces a miss");
 Console.WriteLine($"{passes} checks passed.");

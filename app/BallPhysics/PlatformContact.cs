@@ -25,7 +25,11 @@ public readonly record struct BallContact(float Fraction, Vector3 Normal);
 public static class PlatformContact
 {
     public static bool TrySweep(Vector3 from, Vector3 to, ContactSurface surface, Vector3 movement,
-        float radius, out BallContact contact)
+        float radius, out BallContact contact) => TrySweep(from, to, surface, movement, radius,
+            new(ContactSurface.HalfWidth, ContactSurface.HalfThickness, ContactSurface.HalfLength), out contact);
+
+    internal static bool TrySweep(Vector3 from, Vector3 to, ContactSurface surface, Vector3 movement,
+        float radius, Vector3 halfSize, out BallContact contact)
     {
         contact = default;
         var right = surface.Right;
@@ -33,18 +37,18 @@ public static class PlatformContact
         // Sweep in the translating platform's frame. Orientation is held for one fixed tick.
         var start = Local(from - surface.Center + movement, right, surface);
         var end = Local(to - surface.Center, right, surface);
-        if (Outside(start.X, end.X, ContactSurface.HalfWidth + radius) ||
-            Outside(start.Y, end.Y, ContactSurface.HalfThickness + radius) ||
-            Outside(start.Z, end.Z, ContactSurface.HalfLength + radius))
+        if (Outside(start.X, end.X, halfSize.X + radius) ||
+            Outside(start.Y, end.Y, halfSize.Y + radius) ||
+            Outside(start.Z, end.Z, halfSize.Z + radius))
             return false;
 
         var travel = end - start;
         float radiusSquared = radius * radius;
         float firstHit = 0f;
-        if (DistanceSquared(start, travel, 0) > radiusSquared)
+        if (DistanceSquared(start, travel, 0, halfSize) > radiusSquared)
         {
             float hi = 1;
-            if (DistanceSquared(start, travel, hi) > radiusSquared)
+            if (DistanceSquared(start, travel, hi, halfSize) > radiusSquared)
             {
                 // Squared distance to the box is convex on the sweep segment.
                 float lo = 0;
@@ -52,13 +56,13 @@ public static class PlatformContact
                 {
                     float a = (2 * lo + hi) / 3;
                     float b = (lo + 2 * hi) / 3;
-                    if (DistanceSquared(start, travel, a) <= DistanceSquared(start, travel, b))
+                    if (DistanceSquared(start, travel, a, halfSize) <= DistanceSquared(start, travel, b, halfSize))
                         hi = b;
                     else
                         lo = a;
                 }
                 hi = (lo + hi) * 0.5f;
-                if (DistanceSquared(start, travel, hi) > radiusSquared)
+                if (DistanceSquared(start, travel, hi, halfSize) > radiusSquared)
                     return false;
             }
 
@@ -66,7 +70,7 @@ public static class PlatformContact
             for (int i = 0; i < 16; i++)
             {
                 float midpoint = (outside + hi) * 0.5f;
-                if (DistanceSquared(start, travel, midpoint) <= radiusSquared)
+                if (DistanceSquared(start, travel, midpoint, halfSize) <= radiusSquared)
                     hi = midpoint;
                 else
                     outside = midpoint;
@@ -76,11 +80,11 @@ public static class PlatformContact
 
         var center = new Vector3(start.X + travel.X * firstHit, start.Y + travel.Y * firstHit,
             start.Z + travel.Z * firstHit);
-        var offset = new Vector3(AxisOffset(center.X, ContactSurface.HalfWidth),
-            AxisOffset(center.Y, ContactSurface.HalfThickness), AxisOffset(center.Z, ContactSurface.HalfLength));
+        var offset = new Vector3(AxisOffset(center.X, halfSize.X),
+            AxisOffset(center.Y, halfSize.Y), AxisOffset(center.Z, halfSize.Z));
         float lengthSquared = Dot(offset, offset);
         var localNormal = lengthSquared > 0.000001f
-            ? offset / MathF.Sqrt(lengthSquared) : NearestFaceNormal(center);
+            ? offset / MathF.Sqrt(lengthSquared) : NearestFaceNormal(center, halfSize);
         if (Dot(travel, localNormal) >= 0)
             return false;
 
@@ -89,11 +93,11 @@ public static class PlatformContact
         return true;
     }
 
-    private static Vector3 NearestFaceNormal(Vector3 p)
+    private static Vector3 NearestFaceNormal(Vector3 p, Vector3 halfSize)
     {
-        float x = ContactSurface.HalfWidth - MathF.Abs(p.X);
-        float y = ContactSurface.HalfThickness - MathF.Abs(p.Y);
-        float z = ContactSurface.HalfLength - MathF.Abs(p.Z);
+        float x = halfSize.X - MathF.Abs(p.X);
+        float y = halfSize.Y - MathF.Abs(p.Y);
+        float z = halfSize.Z - MathF.Abs(p.Z);
         if (y <= x && y <= z)
             return Vector3.UnitY * (p.Y < 0 ? -1 : 1);
         if (x <= z)
@@ -107,11 +111,11 @@ public static class PlatformContact
     private static float AxisOffset(float coordinate, float halfExtent) =>
         coordinate < -halfExtent ? coordinate + halfExtent : coordinate > halfExtent ? coordinate - halfExtent : 0;
 
-    private static float DistanceSquared(Vector3 start, Vector3 travel, float fraction)
+    private static float DistanceSquared(Vector3 start, Vector3 travel, float fraction, Vector3 halfSize)
     {
-        float x = AxisOffset(start.X + travel.X * fraction, ContactSurface.HalfWidth);
-        float y = AxisOffset(start.Y + travel.Y * fraction, ContactSurface.HalfThickness);
-        float z = AxisOffset(start.Z + travel.Z * fraction, ContactSurface.HalfLength);
+        float x = AxisOffset(start.X + travel.X * fraction, halfSize.X);
+        float y = AxisOffset(start.Y + travel.Y * fraction, halfSize.Y);
+        float z = AxisOffset(start.Z + travel.Z * fraction, halfSize.Z);
         return x * x + y * y + z * z;
     }
 

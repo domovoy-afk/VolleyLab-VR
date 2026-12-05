@@ -166,7 +166,7 @@ public sealed class ServeTrial
     private static float FloorFraction(Vector3 from, Vector3 to) =>
         Crossing(from.Y, to.Y, BallRadius, descending: true);
 
-    private static float PlayerStopFraction(Vector3 from, Vector3 to, Vector3 head)
+    internal static float PlayerStopFraction(Vector3 from, Vector3 to, Vector3 head)
     {
         // Below the face, keep the reception space clear up to the front of the player.
         float playerPlane = Crossing(from.Z, to.Z, head.Z - BallRadius, descending: false);
