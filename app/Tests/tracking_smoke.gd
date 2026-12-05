@@ -69,7 +69,8 @@ func _run() -> void:
 	desktop.position += Vector3(0.4, 0, 0.65)
 	press(KEY_T)
 	await create_timer(0.3).timeout
-	check(drill.visible and "Выберите «Подать»" in status.text and not ball.visible, "practice opens idle")
+	check(drill.visible and "Выберите «Подать»" in status.text and not ball.visible and
+		"Подача 1/5 · Принято 0 · В цель 0" in status.text, "practice opens with an empty series")
 	check(drill.position.is_equal_approx(Vector3(desktop.position.x, 0, desktop.position.z)),
 		"practice anchors to the offset standing position")
 	press(KEY_SPACE)
@@ -84,19 +85,21 @@ func _run() -> void:
 		await RenderingServer.frame_post_draw
 		check(root.get_texture().get_image().save_png(practice_capture) == OK, "practice desktop image")
 	await create_timer(2.6).timeout
-	check(not ball.visible and contact.visible and "Попадание в зону" in status.text,
+	check(not ball.visible and contact.visible and "Попадание в зону" in status.text and
+		"Подача 1/5 · Принято 1 · В цель 1" in status.text,
 		"recognized pose produces a reception result: " + status.text.replace("\n", " | "))
 	var journal := directory.path_join("last-serve.json")
 	var trace = JSON.parse_string(FileAccess.get_file_as_string(journal))
 	check(trace is Dictionary and trace.get("ContactPoint") is Dictionary and
 		trace.get("Frames", []).size() > 1 and trace.Frames[0].After == "Incoming" and
 		trace.Frames[-1].After == "Target", "opt-in serve log captures launch, contact and result")
-	press(KEY_2)
+	press(KEY_3)
 	await create_timer(0.5).timeout
 	press(KEY_SPACE)
 	await create_timer(3.65).timeout
-	check("ждём платформу" in status.text and ball.position.is_equal_approx(drill.get_node("Source").position),
-		"ball waits at source until a recognized pose is presented")
+	check("ждём платформу" in status.text and ball.position.is_equal_approx(drill.get_node("Source").position) and
+		"Подача 2/5 · Принято 1 · В цель 1" in status.text,
+		"the second serve waits at the source with hands out of view")
 	press(KEY_6)
 	await create_timer(0.7).timeout
 	check("Мяч в полёте" in status.text, "serve launches when the platform becomes valid")
@@ -105,11 +108,39 @@ func _run() -> void:
 	check(not ball.visible and "Отслеживание недоступно" in status.text, "tracking loss interrupts serve")
 	press(KEY_6)
 	await create_timer(0.5).timeout
-	check("Попытка прервана" in status.text, "interruption remains neutral after reacquisition")
+	check("Потерян трекинг · повторите подачу" in status.text and
+		"Подача 2/5 · Принято 1 · В цель 1" in status.text and
+		lab.get_node("Panel/Calibration").text == "Повтор", "interruption keeps the score and serve number")
 	trace = JSON.parse_string(FileAccess.get_file_as_string(journal))
 	check(trace is Dictionary and trace.get("ContactPoint") == null and
 		trace.get("Frames", []).size() > 1 and trace.Frames[-1].After == "TrackingLost" and
 		not trace.Frames[-1].Fresh, "serve log records tracking loss without inventing contact")
+	press(KEY_SPACE)
+	await create_timer(3.65).timeout
+	press(KEY_2)
+	await create_timer(2.4).timeout
+	check(not contact.visible and "Без контакта" in status.text and
+		"Подача 2/5 · Принято 1 · В цель 1" in status.text, "a missed retry advances without adding a reception")
+	press(KEY_1)
+	await create_timer(0.5).timeout
+	press(KEY_SPACE)
+	await create_timer(6.0).timeout
+	check(contact.visible and "Контакт · отскок к игроку" in status.text and
+		"Подача 3/5 · Принято 2 · В цель 1" in status.text, "contact outside the target counts as a reception")
+	press(KEY_6)
+	await create_timer(0.5).timeout
+	for i in range(2):
+		press(KEY_SPACE)
+		await create_timer(6.0).timeout
+	check("Итог 5/5 · Принято 4 · В цель 3" in status.text and
+		lab.get_node("Panel/Calibration").text == "Новая серия", "the fifth result closes and summarizes the series")
+	press(KEY_SPACE)
+	await create_timer(0.3).timeout
+	check("Подача 1/5 · Принято 0 · В цель 0" in status.text and ball.visible and not contact.visible,
+		"starting a new series clears the previous score and markers")
+	press(KEY_L)
+	await create_timer(0.3).timeout
+	check("Выберите «Подать»" in status.text and not ball.visible, "reset cancels the active serve and clears the series")
 	press(KEY_T)
 	await create_timer(0.3).timeout
 	check(not drill.visible and "Образцы 2/3" in status.text, "return to calibration preserves profiles")

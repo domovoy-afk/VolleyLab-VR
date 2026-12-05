@@ -27,14 +27,14 @@ public sealed class ServeTrial
     public Vector3? ContactPoint { get; private set; }
     public bool StoppedNearPlayer { get; private set; }
     internal (float? Hit, float Limit)? LastSweep { get; private set; }
-    public bool PausedForTracking => _lostTime > 0 && State is ServeState.Countdown or ServeState.Incoming;
+    public bool PausedForTracking => _lostTime > 0 && State == ServeState.Incoming;
     public bool Active => State is ServeState.Countdown or ServeState.Incoming or ServeState.Rebounded;
     public float Countdown => _countdown;
     public bool WaitingForPlatform => State == ServeState.Countdown && _countdown == 0;
 
-    public bool Start(float headHeight, bool trackingAvailable)
+    public bool Start(float headHeight, bool sessionFocused)
     {
-        if (Active || !trackingAvailable || !float.IsFinite(headHeight))
+        if (Active || !sessionFocused || !float.IsFinite(headHeight))
             return false;
 
         Position = Source;
@@ -67,7 +67,7 @@ public sealed class ServeTrial
         if (!Active || !float.IsFinite(seconds) || seconds <= 0 || seconds > 0.05f)
             return;
 
-        if (State != ServeState.Rebounded && !trackingAvailable)
+        if (State == ServeState.Incoming && !trackingAvailable)
         {
             _previous = null;
             _lostTime += seconds;
@@ -80,7 +80,7 @@ public sealed class ServeTrial
         if (State == ServeState.Countdown)
         {
             _countdown = Math.Max(0, _countdown - seconds);
-            if (_countdown == 0 && surface is { } platform && IsInReceptionArea(platform.Center))
+            if (_countdown == 0 && trackingAvailable && surface is { } platform && IsInReceptionArea(platform.Center))
             {
                 // Aim at the detected platform once. From here the ball follows its own trajectory.
                 const float flight = 1.25f;

@@ -3,6 +3,7 @@ using System.Numerics;
 using VolleyLab.Calibration;
 using VolleyLab.BallPhysics;
 using VolleyLab.Tracking;
+using VolleyLab.Training;
 
 var l = new HandPose(new(-0.03f, 1.4f, -0.5f), Quaternion.Identity, PoseSource.Optical);
 var r = l with { Wrist = new(0.03f, 1.4f, -0.5f) };
@@ -127,7 +128,7 @@ Require(ServeTrial.IsInTarget(ServeTrial.TargetCenter) &&
 var testHead = new Vector3(0, 1.59f, 0);
 var flightTrial = new ServeTrial();
 Require(!flightTrial.Start(1.59f, false) && flightTrial.Start(1.59f, true) &&
-    !flightTrial.Start(1.59f, true), "serve waits for tracking and prevents duplicate starts");
+    !flightTrial.Start(1.59f, true), "serve needs session focus and prevents duplicate starts");
 Require(flightTrial.Countdown == 3.25f && MathF.Abs(flightTrial.Position.Z + 4.95f) < 0.001f,
     "serve starts farther away with 3.25 seconds to prepare");
 for (int i = 0; i < 120; i++)
@@ -139,6 +140,10 @@ for (int i = 0; i < 100; i++)
 Require(flightTrial.WaitingForPlatform && flightTrial.Position == ServeTrial.Source,
     "launch waits for a recognized platform after countdown");
 var receptionPose = ContactSurface.Create(new(0.24f, 1.28f, -0.6f), tiltedNormal, -Vector3.UnitZ);
+for (int i = 0; i < 30; i++)
+    flightTrial.Tick(1f / 60, false, receptionPose, testHead);
+Require(flightTrial.WaitingForPlatform && flightTrial.Position == ServeTrial.Source,
+    "an unavailable pose cannot launch or consume a serve before flight");
 flightTrial.Tick(1f / 60, true, receptionPose with { Center = new(0, 1.5f, -0.1f) }, testHead);
 Require(flightTrial.WaitingForPlatform, "serve does not aim too close to the player");
 flightTrial.Tick(1f / 60, true, receptionPose, testHead);
@@ -206,4 +211,22 @@ Require(headTrial.StoppedNearPlayer && headTrial.ContactPoint is null &&
     "ball stops outside the tracked head before reaching the body plane");
 closeTrial.Reset();
 Require(closeTrial.ContactPoint is null && !closeTrial.StoppedNearPlayer, "reset clears contact evidence");
+
+var series = new ReceptionSeries();
+series.Record(ServeState.Rebounded);
+series.Record(ServeState.TrackingLost);
+Require(series.Completed == 0 && series.Received == 0, "an unfinished or interrupted serve adds no score");
+series.Record(ServeState.Target);
+series.Record(ServeState.Outside);
+series.Record(ServeState.Miss);
+Require(series.Completed == 3 && series.Received == 2 && series.OnTarget == 1,
+    "receptions include both landing outcomes; misses only advance the series");
+series.Record(ServeState.Miss);
+series.Record(ServeState.Target);
+series.Record(ServeState.Target);
+Require(series.Finished && series.Completed == 5 && series.Received == 3 && series.OnTarget == 2,
+    "series stops counting after its fifth result");
+series.Reset();
+Require(!series.Finished && series.Completed == 0 && series.Received == 0 && series.OnTarget == 0,
+    "reset clears the whole series");
 Console.WriteLine($"{passes} checks passed.");

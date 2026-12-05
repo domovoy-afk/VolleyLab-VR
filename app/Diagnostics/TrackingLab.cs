@@ -116,7 +116,7 @@ public partial class TrackingLab : Node3D
         _rightFilter.Reset();
         _capture.Reset();
         _feedback.Reset();
-        _drill.Clear();
+        _drill.InvalidateTracking();
         _stableTime = 0;
     }
 
@@ -290,7 +290,7 @@ public partial class TrackingLab : Node3D
             if (index == 1)
                 _drill.Clear();
             else if (_profiles.Length > 0)
-                _drill.Serve(HeadPosition.Y,
+                _drill.Serve(HeadPosition.Y, _simulated || _focused,
                     _logging ? CalibrationStorage.DiagnosticPath("last-serve.json", _simulated) : null);
             return;
         }
@@ -322,9 +322,9 @@ public partial class TrackingLab : Node3D
         var origin = enabled ? StandingPosition : Vector3.Zero;
         _drill.SetActive(enabled, origin);
         _panel.Position = enabled ? origin + new Vector3(-1.25f, 1.70f, -2.65f) : new Vector3(0, 1.52f, -2);
-        _title.Text = enabled ? "VOLLEYLAB  /  ПЛОЩАДКА" : "VOLLEYLAB  /  ДИАГНОСТИКА";
+        _title.Text = enabled ? "VOLLEYLAB  /  ПРИЁМ ПОДАЧИ" : "VOLLEYLAB  /  ДИАГНОСТИКА";
         _controls[0].Text = enabled ? "Подать" : "Калибровка";
-        _controls[1].Text = enabled ? "Сброс" : (_logging ? "Лог: вкл." : "Лог: выкл.");
+        _controls[1].Text = enabled ? "Сброс серии" : (_logging ? "Лог: вкл." : "Лог: выкл.");
         _controls[2].Text = enabled ? "Диагностика" : "Площадка";
         _gazeTarget = -1;
         _refresh = 0.12f;
@@ -364,11 +364,11 @@ public partial class TrackingLab : Node3D
         };
         if (_training)
         {
-            string hint = _profiles.Length == 0 ? "Сначала запишите образец в диагностике" :
-                state == PlatformState.Unavailable ? "Покажите обе кисти" : _drill.Status;
+            string hint = _profiles.Length == 0 ? "Сначала запишите образец в диагностике" : _drill.Status;
             string target = _logging ? "Цель · бирюзовое кольцо  |  Лог вкл." : "Цель · бирюзовое кольцо";
+            _controls[0].Text = _drill.ServeLabel;
             _status.Modulate = color;
-            _status.Text = $"{(_simulated ? "СИМУЛЯЦИЯ" : "ОСТАВАЙТЕСЬ НА МЕСТЕ")}\n{hint}\n{label}\n{target}";
+            _status.Text = $"{(_simulated ? "СИМУЛЯЦИЯ" : "ОСТАВАЙТЕСЬ НА МЕСТЕ")}\n{hint}\n{label}\n{_drill.SeriesStatus}\n{target}";
             return;
         }
 

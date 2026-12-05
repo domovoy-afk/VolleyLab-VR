@@ -19,6 +19,7 @@ public partial class ServeDrill : Node3D
     private sealed record ServeTrace(int DroppedFrames, TraceFrame[] Frames);
 
     private readonly ServeTrial _trial = new();
+    private readonly ReceptionSeries _series = new();
     private MeshInstance3D _ball = null!;
     private MeshInstance3D _shadow = null!;
     private MeshInstance3D _landing = null!;
@@ -31,6 +32,7 @@ public partial class ServeDrill : Node3D
     private Queue<TraceFrame>? _trace;
     private string? _tracePath;
     private int _droppedFrames;
+    private bool _interrupted;
 
     public override void _Ready()
     {
@@ -47,17 +49,32 @@ public partial class ServeDrill : Node3D
     {
         Position = startPosition with { Y = 0 };
         Clear();
+        InvalidateTracking();
         Visible = enabled;
         SetPhysicsProcess(enabled);
     }
 
     public void Clear()
     {
+        _series.Reset();
+        _interrupted = false;
         _trial.Reset();
+        _trace = null;
+        _tracePath = null;
+        Draw();
+    }
+
+    public void InvalidateTracking()
+    {
         _surface = null;
         _poseState = PlatformState.Unavailable;
         _trackingAvailable = false;
         _sampleAge = 0;
+        if (!_trial.Active)
+            return;
+
+        _interrupted = true;
+        _trial.Reset();
         _trace = null;
         _tracePath = null;
         Draw();
@@ -74,10 +91,14 @@ public partial class ServeDrill : Node3D
             : null;
     }
 
-    public void Serve(float headHeight, string? tracePath)
+    public void Serve(float headHeight, bool sessionFocused, string? tracePath)
     {
-        if (!_trial.Start(headHeight, Fresh))
+        if (!_trial.Start(headHeight, sessionFocused))
             return;
+
+        if (_series.Finished)
+            _series.Reset();
+        _interrupted = false;
         _tracePath = tracePath;
         _trace = tracePath is null ? null : new(TraceCapacity);
         _droppedFrames = 0;
@@ -92,6 +113,8 @@ public partial class ServeDrill : Node3D
         var before = _trial.State;
         var collider = fresh && _poseState == PlatformState.Recognized ? _surface : null;
         _trial.Tick((float)delta, fresh, collider, _headPosition);
+        if (_trial.State != before)
+            _series.Record(_trial.State);
         if (_trace is not null && _trial.State != ServeState.Countdown)
             TraceStep((float)delta, before, fresh);
         Draw();
@@ -194,7 +217,23 @@ public partial class ServeDrill : Node3D
             _landing.Position = new Vector3(point.X, 0.018f, point.Z);
     }
 
-    public string Status => _trial.PausedForTracking ? "Пауза · верните кисти в поле зрения" : _trial.State switch
+    private bool Retrying => _interrupted || _trial.State == ServeState.TrackingLost;
+
+    public string ServeLabel => _series.Finished ? "Новая серия" : Retrying ? "Повтор" : "Подать";
+
+    public string SeriesStatus
+    {
+        get
+        {
+            int current = _trial.Active || Retrying ? _series.Completed + 1 : Math.Max(1, _series.Completed);
+            string progress = _series.Finished ? $"Итог {ReceptionSeries.Length}/{ReceptionSeries.Length}" :
+                $"Подача {current}/{ReceptionSeries.Length}";
+            return $"{progress} · Принято {_series.Received} · В цель {_series.OnTarget}";
+        }
+    }
+
+    public string Status => _trial.PausedForTracking ? "Пауза · верните кисти в поле зрения" :
+        Retrying ? "Потерян трекинг · повторите подачу" : _trial.State switch
     {
         ServeState.Countdown when _trial.WaitingForPlatform => "Сведите кисти перед собой · ждём платформу",
         ServeState.Countdown => $"Подача через {Mathf.CeilToInt(_trial.Countdown)} с",
@@ -205,7 +244,6 @@ public partial class ServeDrill : Node3D
         ServeState.Outside => "Контакт · мяч вне зоны",
         ServeState.Miss when _trial.StoppedNearPlayer => "Без контакта · мяч остановлен у игрока",
         ServeState.Miss => "Подача без контакта",
-        ServeState.TrackingLost => "Попытка прервана · потерян трекинг",
         _ => "Выберите «Подать»"
     };
 }
