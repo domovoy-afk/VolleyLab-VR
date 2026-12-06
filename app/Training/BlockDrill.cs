@@ -226,6 +226,8 @@ public partial class BlockDrill : Node3D
     public string StartLabel => _series.Finished ? "Новая серия" : _trial.State == BlockState.TrackingLost ? "Повтор" :
         !_trial.Active && _series.Completed > 0 ? "Следующая" : "Пуск";
 
+    internal bool InFlight => (_trial.State is BlockState.Incoming or BlockState.Rebounded) && !_trial.Paused;
+
     public string SeriesStatus
     {
         get

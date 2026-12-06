@@ -30,6 +30,7 @@ public partial class TrackingLab : Node3D
     private enum MenuPage { Exercise, Home, Settings, History }
     private MenuPage _menu;
     private TrainingProgress _progress = null!;
+    private readonly FrameTimingLog _frameTiming = new();
     private bool _training;
     private Label3D[] _controls = null!;
     private MeshInstance3D _platform = null!;
@@ -104,6 +105,7 @@ public partial class TrackingLab : Node3D
 
     public override void _ExitTree()
     {
+        _frameTiming.Stop();
         if (_xr is not { } xr)
             return;
         xr.SessionFocussed -= OnFocused;
@@ -116,6 +118,7 @@ public partial class TrackingLab : Node3D
     private void OnUnfocused()
     {
         _focused = false;
+        _frameTiming.ResetWindow();
         ResetTracking();
         _gazeTarget = -1;
     }
@@ -152,6 +155,7 @@ public partial class TrackingLab : Node3D
             case Key.H: ShowMenu(MenuPage.History); break;
             case Key.F1 when _menu == MenuPage.Settings: Activate(0); break;
             case Key.F2 when _menu == MenuPage.Settings: Activate(1); break;
+            case Key.F3 when _menu == MenuPage.Settings: Activate(3); break;
             case Key.Space when _training || _blocking: Activate(0); break;
             case Key.Key6: _simulation = 6; break;
             case Key.Key7: _simulation = 7; break;
@@ -162,6 +166,13 @@ public partial class TrackingLab : Node3D
 
     public override void _Process(double delta)
     {
+        if (_frameTiming.Enabled && (_focused || _simulated))
+        {
+            if (_training)
+                _frameTiming.Sample("receive", _drill.InFlight);
+            if (_blocking)
+                _frameTiming.Sample("block", _block.InFlight);
+        }
         var seconds = (float)delta;
         if (_focused)
             UpdateGaze(seconds);
@@ -338,6 +349,8 @@ public partial class TrackingLab : Node3D
                     _progress.CyclePreparation();
                 if (index == 1)
                     _progress.ToggleSpeed();
+                if (index == 3)
+                    _frameTiming.Toggle(CalibrationStorage.DiagnosticPath("frame-timing.csv", _simulated), _simulated);
                 _refresh = 0.12f;
             }
             return;
@@ -401,6 +414,7 @@ public partial class TrackingLab : Node3D
 
     private void SetTraining(bool enabled, bool blocking = false)
     {
+        _frameTiming.ResetWindow();
         _menu = MenuPage.Exercise;
         _training = enabled;
         _blocking = blocking;
@@ -443,11 +457,13 @@ public partial class TrackingLab : Node3D
         };
         _controls[0].Visible = _controls[1].Visible = page != MenuPage.History;
         _controls[3].Visible = _controls[4].Visible = page == MenuPage.Home;
+        if (page == MenuPage.Settings)
+            _controls[3].Visible = true;
         _controls[0].Text = page == MenuPage.Home ? "Приём" : "Подготовка";
         _controls[1].Text = page == MenuPage.Home ? "Блок" : "Темп";
         _controls[2].Text = page == MenuPage.Home ? "Диагностика" : "Назад";
-        _controls[3].Text = "Настройки";
-        _controls[3].Position = new Vector3(-0.36f, -0.41f, 0.024f);
+        _controls[3].Text = page == MenuPage.Settings ? "Замер FPS" : "Настройки";
+        _controls[3].Position = new Vector3(page == MenuPage.Settings ? 0 : -0.36f, -0.41f, 0.024f);
         _controls[4].Text = "История";
         _controls[4].Position = new Vector3(0.36f, -0.41f, 0.024f);
         _controls[0].Position = new Vector3(-0.65f, -0.19f, 0.024f);
@@ -485,7 +501,7 @@ public partial class TrackingLab : Node3D
             _status.Modulate = new Color("dcf4ff");
             _status.Text = _menu switch
             {
-                MenuPage.Settings => $"Подготовка · {_progress.PreparationSeconds:0.##} с\nТемп · {(_progress.Fast ? "быстрый" : "обычный")}",
+                MenuPage.Settings => $"Подготовка · {_progress.PreparationSeconds:0.##} с\nТемп · {(_progress.Fast ? "быстрый" : "обычный")}\n{_frameTiming.Status}",
                 MenuPage.History => HistoryText(),
                 _ => _profiles.Length == 0 ? "Для приёма запишите образец в диагностике" : "Выберите упражнение"
             };

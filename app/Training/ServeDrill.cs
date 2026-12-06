@@ -228,6 +228,8 @@ public partial class ServeDrill : Node3D
 
     private bool Retrying => _interrupted || _trial.State == ServeState.TrackingLost;
 
+    internal bool InFlight => (_trial.State is ServeState.Incoming or ServeState.Rebounded) && !_trial.PausedForTracking;
+
     public string ServeLabel => _series.Finished ? "Новая серия" : Retrying ? "Повтор" : "Подать";
 
     public string SeriesStatus

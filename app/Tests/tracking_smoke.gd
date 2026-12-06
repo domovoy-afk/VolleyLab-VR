@@ -66,6 +66,13 @@ func _run() -> void:
 	press(KEY_C)
 	await create_timer(3.0).timeout
 	check("Образцы 2/3" in status.text, "reception pose calibrated")
+	var timing_path := directory.path_join("frame-timing.csv")
+	check(not FileAccess.file_exists(timing_path), "frame timing is opt-in")
+	press(KEY_M)
+	await create_timer(0.25).timeout
+	press(KEY_F3)
+	await create_timer(0.25).timeout
+	check("Замер включён" in status.text and FileAccess.file_exists(timing_path), "settings turn on frame timing")
 	var drill: Node3D = lab.get_node("Origin/ServeDrill")
 	var ball: MeshInstance3D = drill.get_node("Ball")
 	var contact: MeshInstance3D = drill.get_node("Contact")
@@ -223,6 +230,23 @@ func _run() -> void:
 	press(KEY_T)
 	await create_timer(0.3).timeout
 	check(not block.visible and "Образцы 2/3" in status.text, "block exits to the existing calibration")
+	var timing := FileAccess.get_file_as_string(timing_path)
+	var receive_flight := false
+	var block_flight := false
+	var rows_valid := true
+	for row in timing.strip_edges().split("\n"):
+		if row.begins_with("utc,"):
+			continue
+		var columns := row.split(",")
+		if columns.size() != 10 or columns[1] != "simulated" or columns[2] not in ["receive", "block"]:
+			rows_valid = false
+			continue
+		if columns[4].to_int() < 1000000 or columns[7].to_int() > columns[3].to_int():
+			rows_valid = false
+		if columns[7].to_int() > 0:
+			receive_flight = receive_flight or columns[2] == "receive"
+			block_flight = block_flight or columns[2] == "block"
+	check(rows_valid and receive_flight and block_flight, "timing separates reception and block and captures their flights")
 	press(KEY_H)
 	await create_timer(0.25).timeout
 	check("Блок · касания 4/5 · за сетку 4/5" in status.text and
@@ -241,6 +265,7 @@ func _run() -> void:
 	press(KEY_M)
 	await create_timer(0.25).timeout
 	check("Подготовка · 5 с" in status.text and "Темп · быстрый" in status.text, "settings survive restart")
+	check("Замер выключен" in status.text, "frame timing is off after restart")
 	press(KEY_H)
 	await create_timer(0.25).timeout
 	check("Блок · касания 4/5 · за сетку 4/5" in status.text, "history survives restart")
