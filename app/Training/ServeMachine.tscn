@@ -1,0 +1,86 @@
+[gd_scene load_steps=10 format=3]
+
+[sub_resource type="StandardMaterial3D" id="Steel"]
+albedo_color = Color(0.07, 0.15, 0.19, 1)
+metallic = 0.35
+roughness = 0.48
+
+[sub_resource type="StandardMaterial3D" id="Orange"]
+albedo_color = Color(0.98, 0.42, 0.07, 1)
+emission_enabled = true
+emission = Color(0.29, 0.09, 0.01, 1)
+
+[sub_resource type="BoxMesh" id="Base"]
+material = SubResource("Steel")
+size = Vector3(1.0, 0.18, 0.72)
+
+[sub_resource type="BoxMesh" id="Stand"]
+material = SubResource("Steel")
+size = Vector3(0.22, 1.89, 0.24)
+
+[sub_resource type="BoxMesh" id="Housing"]
+material = SubResource("Orange")
+size = Vector3(0.88, 0.40, 0.65)
+
+[sub_resource type="TorusMesh" id="Mouth"]
+material = SubResource("Steel")
+inner_radius = 0.145
+outer_radius = 0.19
+rings = 16
+ring_segments = 6
+
+[sub_resource type="CylinderMesh" id="Roller"]
+material = SubResource("Steel")
+top_radius = 0.17
+bottom_radius = 0.17
+height = 0.17
+radial_segments = 16
+rings = 1
+
+[sub_resource type="BoxMesh" id="CartFoot"]
+material = SubResource("Orange")
+size = Vector3(0.12, 0.21, 0.20)
+
+[sub_resource type="BoxMesh" id="Feed"]
+material = SubResource("Steel")
+size = Vector3(0.30, 0.24, 0.42)
+
+[node name="ServeMachine" type="Node3D"]
+
+[node name="Base" type="MeshInstance3D" parent="."]
+position = Vector3(0, -1.94, -0.39)
+mesh = SubResource("Base")
+
+[node name="Stand" type="MeshInstance3D" parent="."]
+position = Vector3(0, -1.04, -0.44)
+mesh = SubResource("Stand")
+
+[node name="Housing" type="MeshInstance3D" parent="."]
+position = Vector3(0, -0.085, -0.43)
+rotation = Vector3(-0.3, 0, 0)
+mesh = SubResource("Housing")
+
+[node name="Mouth" type="MeshInstance3D" parent="."]
+position = Vector3(0, 0, -0.115)
+rotation = Vector3(1.28, 0, 0)
+mesh = SubResource("Mouth")
+
+[node name="LeftRoller" type="MeshInstance3D" parent="."]
+position = Vector3(-0.30, 0, -0.19)
+mesh = SubResource("Roller")
+
+[node name="RightRoller" type="MeshInstance3D" parent="."]
+position = Vector3(0.30, 0, -0.19)
+mesh = SubResource("Roller")
+
+[node name="Feed" type="MeshInstance3D" parent="."]
+position = Vector3(0, 0.21, -0.53)
+mesh = SubResource("Feed")
+
+[node name="LeftFoot" type="MeshInstance3D" parent="."]
+position = Vector3(-0.41, -2.04, -0.36)
+mesh = SubResource("CartFoot")
+
+[node name="RightFoot" type="MeshInstance3D" parent="."]
+position = Vector3(0.41, -2.04, -0.36)
+mesh = SubResource("CartFoot")

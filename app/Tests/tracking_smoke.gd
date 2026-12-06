@@ -87,6 +87,8 @@ func _run() -> void:
 	press(KEY_SPACE)
 	await create_timer(0.3).timeout
 	check(ball.visible and "Подача через" in status.text, "manual serve starts countdown")
+	check(ball.position.z < -10 and ball.position.is_equal_approx(drill.get_node("Source").position),
+		"the serve starts at the visible machine beyond ten metres")
 	await create_timer(1.8).timeout
 	check(ball.visible and "Подача через" in status.text, "extra preparation time before launch")
 	await create_timer(1.45).timeout
@@ -95,7 +97,7 @@ func _run() -> void:
 	if not practice_capture.is_empty() and DisplayServer.get_name() != "headless":
 		await RenderingServer.frame_post_draw
 		check(root.get_texture().get_image().save_png(practice_capture) == OK, "practice desktop image")
-	await create_timer(2.6).timeout
+	await create_timer(3.45).timeout
 	check(not ball.visible and contact.visible and "Попадание в зону" in status.text and
 		"Подача 1/5 · Принято 1 · В цель 1" in status.text,
 		"recognized pose produces a reception result: " + status.text.replace("\n", " | "))
@@ -135,14 +137,14 @@ func _run() -> void:
 	press(KEY_1)
 	await create_timer(0.5).timeout
 	press(KEY_SPACE)
-	await create_timer(6.0).timeout
-	check(contact.visible and "Контакт · отскок к игроку" in status.text and
+	await create_timer(7.0).timeout
+	check(contact.visible and ("Контакт · отскок к игроку" in status.text or "Контакт · мяч вне зоны" in status.text) and
 		"Подача 3/5 · Принято 2 · В цель 1" in status.text, "contact outside the target counts as a reception")
 	press(KEY_6)
 	await create_timer(0.5).timeout
 	for i in range(2):
 		press(KEY_SPACE)
-		await create_timer(6.0).timeout
+		await create_timer(7.0).timeout
 	check("Итог 5/5 · Принято 4 · В цель 3" in status.text and
 		lab.get_node("Panel/Calibration").text == "Новая серия", "the fifth result closes and summarizes the series")
 	press(KEY_SPACE)
@@ -159,11 +161,16 @@ func _run() -> void:
 	await create_timer(0.3).timeout
 	var block: Node3D = lab.get_node("Origin/BlockDrill")
 	check(block.visible and not drill.visible and "Выберите «Пуск»" in status.text, "block opens from diagnostics")
+	var striking_hand: Node3D = block.get_node("Attacker/StrikeHand")
+	var resting_hand := striking_hand.position
 	press(KEY_7)
 	await create_timer(0.5).timeout
 	check("Ладони готовы" in status.text, "block recognizes both simulated palms")
 	press(KEY_SPACE)
-	await create_timer(3.55).timeout
+	await create_timer(2.95).timeout
+	check("Нападающий разбегается" in status.text and striking_hand.position.distance_to(resting_hand) > 0.2,
+		"the attacker moves into the strike before the ball enters play")
+	await create_timer(0.60).timeout
 	check("Мяч в полёте" in status.text, "block launches a single ball")
 	press(KEY_8)
 	await create_timer(2.0).timeout

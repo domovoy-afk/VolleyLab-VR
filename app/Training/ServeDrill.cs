@@ -16,7 +16,7 @@ public partial class ServeDrill : Node3D
     private sealed record TraceFrame(float Step, string Before, string After, N.Vector3 Ball,
         N.Vector3 Head, ContactSurface? Platform, string PoseState, bool Fresh, float SampleAge,
         bool SweepChecked, float? HitFraction, float? StopFraction);
-    private sealed record ServeTrace(int DroppedFrames, TraceFrame[] Frames, bool Fast = false);
+    private sealed record ServeTrace(int DroppedFrames, TraceFrame[] Frames, bool Fast = false, bool Machine = false);
 
     private readonly ServeTrial _trial = new();
     private readonly TrainingSeries _series = new();
@@ -41,8 +41,8 @@ public partial class ServeDrill : Node3D
         _shadow = GetNode<MeshInstance3D>("BallShadow");
         _landing = GetNode<MeshInstance3D>("Landing");
         _contact = GetNode<MeshInstance3D>("Contact");
-        GetNode<Node3D>("Target").Position = OpenXrHands.ToGodot(ServeTrial.TargetCenter);
-        GetNode<Node3D>("Source").Position = OpenXrHands.ToGodot(ServeTrial.Source);
+        GetNode<Node3D>("Target").Position = OpenXrHands.ToGodot(ServeTrial.MachineTarget);
+        GetNode<Node3D>("Source").Position = OpenXrHands.ToGodot(ServeTrial.MachineSource);
         SetActive(false, Vector3.Zero);
     }
 
@@ -96,7 +96,7 @@ public partial class ServeDrill : Node3D
 
     public void Serve(float headHeight, bool sessionFocused, string? tracePath, float preparation, bool fast)
     {
-        if (!_trial.Start(headHeight, sessionFocused, preparation, fast))
+        if (!_trial.Start(headHeight, sessionFocused, preparation, fast, machine: true))
             return;
 
         if (_series.Finished)
@@ -151,6 +151,7 @@ public partial class ServeDrill : Node3D
                 RecordedAt = DateTimeOffset.UtcNow,
                 DroppedFrames = _droppedFrames,
                 Fast = _fast,
+                Machine = true,
                 _trial.ContactPoint,
                 _trial.Landing,
                 _trial.StoppedNearPlayer,
@@ -190,7 +191,8 @@ public partial class ServeDrill : Node3D
 
         const float step = 1f / 60;
         var replay = new ServeTrial();
-        replay.Start(Math.Max(trace.Frames[0].Head.Y, launch.Center.Y + 0.18f), true, fast: trace.Fast);
+        replay.Start(Math.Max(trace.Frames[0].Head.Y, launch.Center.Y + 0.18f), true,
+            fast: trace.Fast, machine: trace.Machine);
         for (int i = 0; i < 200 && !replay.WaitingForPlatform; i++)
             replay.Tick(step, true, null, trace.Frames[0].Head);
 

@@ -1,6 +1,7 @@
 [gd_scene load_steps=13 format=3]
 
 [ext_resource type="Script" path="res://Training/ServeDrill.cs" id="1"]
+[ext_resource type="PackedScene" path="res://Training/ServeMachine.tscn" id="2"]
 
 [sub_resource type="Shader" id="BallShader"]
 code = "shader_type spatial;
@@ -36,13 +37,6 @@ ring_segments = 6
 [sub_resource type="StandardMaterial3D" id="SourceMaterial"]
 shading_mode = 0
 albedo_color = Color(1, 0.6, 0.21, 1)
-
-[sub_resource type="TorusMesh" id="SourceMesh"]
-material = SubResource("SourceMaterial")
-inner_radius = 0.145
-outer_radius = 0.168
-rings = 24
-ring_segments = 6
 
 [sub_resource type="StandardMaterial3D" id="ShadowMaterial"]
 shading_mode = 0
@@ -82,12 +76,7 @@ position = Vector3(0, 0.042, 0)
 cast_shadow = 0
 mesh = SubResource("TargetMesh")
 
-[node name="Source" type="Node3D" parent="."]
-
-[node name="Ring" type="MeshInstance3D" parent="Source"]
-rotation = Vector3(1.5707963, 0, 0)
-cast_shadow = 0
-mesh = SubResource("SourceMesh")
+[node name="Source" parent="." instance=ExtResource("2")]
 
 [node name="Ball" type="MeshInstance3D" parent="."]
 visible = false

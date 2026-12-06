@@ -243,10 +243,15 @@ var rightPalm = leftPalm with { Center = leftPalm.Center with { X = 0.19f } };
 block.Start(testHead.Y);
 for (int i = 0; i < 220; i++)
     block.Tick(1f / 60, testHead, false, leftPalm, rightPalm, true);
-Require(block.State == BlockState.Waiting && block.Countdown == 0, "block waits for fresh hands");
+Require(block.WaitingForPalms && block.ApproachProgress == 0, "block waits before the approach for fresh hands");
 block.Tick(1f / 60, testHead, true, leftPalm, rightPalm, false);
 Require(block.State == BlockState.Waiting, "block waits for the starting pose even with both hands tracked");
 block.Tick(1f / 60, testHead, true, leftPalm, rightPalm, true);
+Require(block.Approaching && block.Position == block.StrikeOrigin, "the approach precedes the strike");
+for (int i = 0; i < 65 && block.State == BlockState.Waiting; i++)
+    block.Tick(1f / 60, testHead, true, leftPalm, rightPalm, true);
+Require(block.State == BlockState.Incoming && block.Position == block.StrikeOrigin,
+    "the attack starts at the strike position when the approach ends");
 for (int i = 0; i < 180 && block.Active; i++)
     block.Tick(1f / 60, testHead, true, leftPalm, rightPalm, false);
 Require(block.Contact.HasValue && block.State == BlockState.Returned, "a tilted palm returns the ball over the practice net");
@@ -263,4 +268,10 @@ for (int i = 0; i < 180 && block.Active; i++)
     block.Tick(1f / 60, testHead, true,
         leftPalm with { Center = leftPalm.Center + Vector3.UnitX }, rightPalm, false);
 Require(block.State == BlockState.Miss && block.Contact is null, "moving valid palms away produces a miss");
+var machine = new ServeTrial();
+Require(machine.Start(testHead.Y, true, machine: true) && machine.Position.Z < -10,
+    "machine serves from behind the far baseline at the normal standing position");
+for (int i = 0; i < 510 && machine.Active; i++)
+    machine.Tick(1f / 60, true, receptionPose, testHead);
+Require(machine.ContactPoint.HasValue, "the longer serve still rebounds from a held reception platform");
 Console.WriteLine($"{passes} checks passed.");

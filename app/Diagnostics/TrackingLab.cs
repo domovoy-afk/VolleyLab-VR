@@ -424,7 +424,8 @@ public partial class TrackingLab : Node3D
         var origin = exercise ? StandingPosition : Vector3.Zero;
         _drill.SetActive(enabled, origin);
         _block.SetActive(blocking, origin, HeadPosition.Y);
-        _panel.Position = exercise ? origin + new Vector3(-1.25f, 1.70f, -2.65f) : new Vector3(0, 1.52f, -2);
+        _panel.Position = exercise ? origin + new Vector3(blocking ? -1.85f : -1.25f, 1.70f, -2.65f) :
+            new Vector3(0, 1.52f, -2);
         _title.Text = blocking ? "VOLLEYLAB  /  БЛОК" : enabled ? "VOLLEYLAB  /  ПРИЁМ ПОДАЧИ" : "VOLLEYLAB  /  ДИАГНОСТИКА";
         _controls[0].Text = blocking ? "Пуск" : enabled ? "Подать" : "Калибровка";
         _controls[1].Text = exercise ? "Сброс серии" : (_logging ? "Лог: вкл." : "Лог: выкл.");

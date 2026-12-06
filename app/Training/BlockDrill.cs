@@ -18,6 +18,7 @@ public partial class BlockDrill : Node3D
 
     private readonly BlockTrial _trial = new();
     private readonly TrainingSeries _series = new();
+    private readonly BlockAttacker _attacker = new();
     private MeshInstance3D _ball = null!;
     private MeshInstance3D _contact = null!;
     private MeshInstance3D _net = null!;
@@ -32,11 +33,13 @@ public partial class BlockDrill : Node3D
     private float _age;
     private string? _tracePath;
     private Queue<TraceFrame>? _trace;
+    private float _recovery;
 
     public override void _Ready()
     {
         _ball = AddMesh(new SphereMesh { Radius = ServeTrial.BallRadius, Height = 2 * ServeTrial.BallRadius },
             new Color("fff0d6"));
+        _ball.Name = "Ball";
         _contact = AddMesh(new SphereMesh { Radius = 0.028f, Height = 0.056f }, new Color("ff9c40"));
         _net = AddMesh(new BoxMesh(), new Color(0.35f, 0.66f, 0.82f, 0.20f));
         _net.MaterialOverride = new ShaderMaterial { Shader = GD.Load<Shader>("res://Arena/PracticeNet.gdshader") };
@@ -47,6 +50,7 @@ public partial class BlockDrill : Node3D
         var palm = new BoxMesh { Size = OpenXrHands.ToGodot(BlockTrial.PalmHalfSize * 2) };
         _leftShape = AddMesh(palm, new Color(0.3f, 1, 0.65f, 0.35f));
         _rightShape = AddMesh(palm, new Color(0.3f, 1, 0.65f, 0.35f));
+        AddChild(_attacker.Root);
         SetActive(false, Vector3.Zero, 1.6f);
     }
 
@@ -96,6 +100,7 @@ public partial class BlockDrill : Node3D
         if (_series.Finished)
             _series.Reset();
         _trial.Start(height, aimRight: _series.Completed % 2 == 1, preparation, fast);
+        _recovery = 0;
         SetNetHeight(_trial.NetHeight);
         _tracePath = tracePath;
         _trace = tracePath is null ? null : new(TraceCapacity);
@@ -104,6 +109,7 @@ public partial class BlockDrill : Node3D
     public void Reset()
     {
         _trial.Reset();
+        _recovery = 0;
         _series.Reset();
         _trace = null;
         _tracePath = null;
@@ -173,8 +179,29 @@ public partial class BlockDrill : Node3D
         if (_trace is not null && _trial.State != BlockState.Waiting)
             TraceStep((float)delta, before, from, head, fresh);
 
-        _ball.Visible = _trial.Active;
+        float approach = _trial.ApproachProgress;
+        _ball.Visible = InFlight || _trial.Paused || (_trial.Approaching && approach >= 0.46f);
         _ball.Position = OpenXrHands.ToGodot(_trial.Position);
+        if (_trial.Approaching)
+        {
+            float toss = Mathf.Clamp((approach - 0.46f) / 0.54f, 0, 1);
+            var strike = OpenXrHands.ToGodot(_trial.StrikeOrigin);
+            var release = strike + new Vector3(0, -0.78f, -0.46f);
+            _ball.Position = release.Lerp(strike, toss) + Vector3.Up * (0.48f * Mathf.Sin(toss * Mathf.Pi));
+        }
+        if (_trial.State is BlockState.Incoming or BlockState.Rebounded or BlockState.Returned or BlockState.Outside or BlockState.Miss)
+        {
+            if (_recovery < 0.4f)
+            {
+                _attacker.Pose(OpenXrHands.ToGodot(_trial.StrikeOrigin), 1, _recovery);
+                _recovery += (float)delta;
+            }
+        }
+        else
+        {
+            var strike = _trial.State == BlockState.Waiting ? _trial.StrikeOrigin : new N.Vector3(-0.27f, 2.25f, -3.4f);
+            _attacker.Pose(OpenXrHands.ToGodot(strike), _trial.ApproachProgress, 0);
+        }
         _contact.Visible = _trial.Contact.HasValue;
         if (_trial.Contact is { } point)
             _contact.Position = OpenXrHands.ToGodot(point);
@@ -241,8 +268,9 @@ public partial class BlockDrill : Node3D
 
     public string Status => _trial.Paused ? "Пауза · верните кисти" : _trial.State switch
     {
-        BlockState.Waiting when _trial.Countdown > 0 => $"Мяч через {_trial.Countdown} с",
-        BlockState.Waiting => "Ждём обе ладони",
+        BlockState.Waiting when _trial.WaitingForPalms => "Ждём обе ладони",
+        BlockState.Waiting when _trial.Approaching => "Нападающий разбегается",
+        BlockState.Waiting => $"Мяч через {_trial.Countdown} с",
         BlockState.Incoming => "Мяч в полёте",
         BlockState.Rebounded => "Контакт · мяч отбит",
         BlockState.Returned => "Блок · мяч вернулся за сетку",

@@ -8,7 +8,9 @@ internal enum BlockState { Ready, Waiting, Incoming, Rebounded, Returned, Outsid
 internal sealed class BlockTrial
 {
     public const float NetZ = -1.15f;
-    public const float NetHalfWidth = 1.1f;
+    public const float NetHalfWidth = 1.8f;
+    public const float ApproachSeconds = 0.92f;
+    public const float StrikeBallOffset = ServeTrial.BallRadius + 0.045f;
     public static readonly Vector3 PalmHalfSize = new(0.055f, 0.012f, 0.085f);
     private static readonly Vector3 Gravity = new(0, -9.81f, 0);
     private Vector3 _velocity;
@@ -18,16 +20,22 @@ internal sealed class BlockTrial
     private ContactSurface? _previousRight;
     private bool _aimRight;
     private float _flightSeconds;
+    private bool _approaching;
+    private Vector3 _attackAim;
 
     public BlockState State { get; private set; }
     public Vector3 Position { get; private set; }
     public Vector3? Contact { get; private set; }
     public float NetHeight { get; private set; }
+    public Vector3 StrikeOrigin { get; private set; }
+    public float ApproachProgress => _approaching ? Math.Clamp(1 - _countdown / ApproachSeconds, 0, 1) : 0;
     internal (float? Left, float? Right, float Stop)? LastSweep { get; private set; }
     public bool Active => State is BlockState.Waiting or BlockState.Incoming or BlockState.Rebounded;
     public bool Paused => _lostTime > 0 && State == BlockState.Incoming;
     public int Countdown => (int)MathF.Ceiling(_countdown);
-    public static float HeightFor(float headHeight) => Math.Clamp(headHeight - 0.58f, 0.65f, 1.5f);
+    public bool WaitingForPalms => State == BlockState.Waiting && !_approaching && _countdown <= ApproachSeconds;
+    public bool Approaching => State == BlockState.Waiting && _approaching;
+    public static float HeightFor(float headHeight) => Math.Clamp(headHeight - 0.47f, 0.76f, 1.61f);
 
     public void Start(float height, bool aimRight = false, float preparation = ServeTrial.PreparationSeconds, bool fast = false)
     {
@@ -35,13 +43,15 @@ internal sealed class BlockTrial
             return;
 
         NetHeight = HeightFor(height);
-        Position = new(0, height + 0.45f, -3.4f);
+        StrikeOrigin = new(aimRight ? 0.27f : -0.27f, Math.Clamp(height + 0.60f, 2.02f, 2.48f), -3.4f);
+        Position = StrikeOrigin;
         Contact = null;
         _countdown = preparation;
         _flightSeconds = fast ? 0.68f : 0.78f;
         _lostTime = 0;
         _previousLeft = _previousRight = null;
         _aimRight = aimRight;
+        _approaching = false;
         State = BlockState.Waiting;
     }
 
@@ -49,6 +59,7 @@ internal sealed class BlockTrial
     {
         State = interrupted && Active ? BlockState.TrackingLost : BlockState.Ready;
         Contact = null;
+        _approaching = false;
     }
 
     public void Tick(float seconds, Vector3 head, bool tracked, ContactSurface? left, ContactSurface? right,
@@ -60,14 +71,23 @@ internal sealed class BlockTrial
 
         if (State == BlockState.Waiting)
         {
-            _countdown = Math.Max(0, _countdown - seconds);
-            if (_countdown > 0 || !tracked || !readyToLaunch || left is not { } l || right is not { } r)
-                return;
+            if (!_approaching)
+            {
+                _countdown = Math.Max(ApproachSeconds, _countdown - seconds);
+                if (_countdown > ApproachSeconds || !tracked || !readyToLaunch ||
+                    left is not { } l || right is not { } r)
+                    return;
 
+                var palm = _aimRight ? r : l;
+                _attackAim = palm.Center + palm.Normal * 0.03f;
+                _approaching = true;
+            }
+
+            _countdown = Math.Max(0, _countdown - seconds);
+            if (_countdown > 0)
+                return;
             float flight = _flightSeconds;
-            var palm = _aimRight ? r : l;
-            Vector3 aim = palm.Center + palm.Normal * 0.03f;
-            _velocity = (aim - Position - Gravity * (0.5f * flight * flight)) / flight;
+            _velocity = (_attackAim - Position - Gravity * (0.5f * flight * flight)) / flight;
             _previousLeft = left;
             _previousRight = right;
             State = BlockState.Incoming;

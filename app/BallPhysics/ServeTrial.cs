@@ -11,7 +11,9 @@ public sealed class ServeTrial
     public const float PreparationSeconds = 3.25f;
     public const float TargetRadius = 0.9f;
     public static readonly Vector3 Source = new(0, 2.15f, -4.95f);
+    public static readonly Vector3 MachineSource = new(0, 2.15f, -10.8f);
     public static readonly Vector3 TargetCenter = new(0, 0, -3.3f);
+    public static readonly Vector3 MachineTarget = new(0, 0, -5.2f);
     private const float HeadGuardRadius = BallRadius + 0.17f;
     private static readonly Vector3 Gravity = new(0, -9.81f, 0);
 
@@ -21,6 +23,7 @@ public sealed class ServeTrial
     private float _lostTime;
     private Vector3 _velocity;
     private ContactSurface? _previous;
+    private bool _machine;
 
     public ServeState State { get; private set; }
     public Vector3 Position { get; private set; } = Source;
@@ -33,17 +36,19 @@ public sealed class ServeTrial
     public float Countdown => _countdown;
     public bool WaitingForPlatform => State == ServeState.Countdown && _countdown == 0;
 
-    public bool Start(float headHeight, bool sessionFocused, float preparation = PreparationSeconds, bool fast = false)
+    public bool Start(float headHeight, bool sessionFocused, float preparation = PreparationSeconds,
+        bool fast = false, bool machine = false)
     {
         if (Active || !sessionFocused || !float.IsFinite(headHeight))
             return false;
 
-        Position = Source;
+        Position = machine ? MachineSource : Source;
+        _machine = machine;
         Landing = null;
         ContactPoint = null;
         StoppedNearPlayer = false;
         _countdown = preparation;
-        _flightSeconds = fast ? 0.98f : 1.25f;
+        _flightSeconds = machine ? (fast ? 1.27f : 1.55f) : (fast ? 0.98f : 1.25f);
         _lostTime = 0;
         _previous = null;
         _headHeight = headHeight;
@@ -87,7 +92,7 @@ public sealed class ServeTrial
                 // Aim at the detected platform once. From here the ball follows its own trajectory.
                 float flight = _flightSeconds;
                 var reception = platform.Center + platform.Normal * (BallRadius * 0.35f);
-                _velocity = (reception - Source - Gravity * (0.5f * flight * flight)) / flight;
+                _velocity = (reception - Position - Gravity * (0.5f * flight * flight)) / flight;
                 _previous = platform;
                 State = ServeState.Incoming;
             }
@@ -138,7 +143,7 @@ public sealed class ServeTrial
             Position = Vector3.Lerp(from, to, floor);
             Landing = new(Position.X, 0, Position.Z);
             State = State == ServeState.Incoming ? ServeState.Miss :
-                IsInTarget(Landing.Value) ? ServeState.Target : ServeState.Outside;
+                IsInTarget(Landing.Value, _machine) ? ServeState.Target : ServeState.Outside;
         }
         else if (behind <= 1)
         {
@@ -158,9 +163,12 @@ public sealed class ServeTrial
         center.Y >= 0.55f && center.Y <= Math.Min(_headHeight - 0.17f, 1.60f) &&
         center.Z is >= -0.95f and <= -0.33f;
 
-    public static bool IsInTarget(Vector3 point) =>
-        Vector2.DistanceSquared(new(point.X, point.Z), new(TargetCenter.X, TargetCenter.Z))
-        <= TargetRadius * TargetRadius;
+    public static bool IsInTarget(Vector3 point, bool machine = false)
+    {
+        var center = machine ? MachineTarget : TargetCenter;
+        return Vector2.DistanceSquared(new(point.X, point.Z), new(center.X, center.Z))
+            <= TargetRadius * TargetRadius;
+    }
 
     private static Vector3 Advance(Vector3 from, Vector3 velocity, float seconds) =>
         from + velocity * seconds + Gravity * (0.5f * seconds * seconds);
