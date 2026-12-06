@@ -16,7 +16,7 @@ public partial class ServeDrill : Node3D
     private sealed record TraceFrame(float Step, string Before, string After, N.Vector3 Ball,
         N.Vector3 Head, ContactSurface? Platform, string PoseState, bool Fresh, float SampleAge,
         bool SweepChecked, float? HitFraction, float? StopFraction);
-    private sealed record ServeTrace(int DroppedFrames, TraceFrame[] Frames);
+    private sealed record ServeTrace(int DroppedFrames, TraceFrame[] Frames, bool Fast = false);
 
     private readonly ServeTrial _trial = new();
     private readonly TrainingSeries _series = new();
@@ -33,6 +33,7 @@ public partial class ServeDrill : Node3D
     private string? _tracePath;
     private int _droppedFrames;
     private bool _interrupted;
+    private bool _fast;
 
     public override void _Ready()
     {
@@ -91,14 +92,17 @@ public partial class ServeDrill : Node3D
             : null;
     }
 
-    public void Serve(float headHeight, bool sessionFocused, string? tracePath)
+    internal event Action<int, int>? SeriesCompleted;
+
+    public void Serve(float headHeight, bool sessionFocused, string? tracePath, float preparation, bool fast)
     {
-        if (!_trial.Start(headHeight, sessionFocused))
+        if (!_trial.Start(headHeight, sessionFocused, preparation, fast))
             return;
 
         if (_series.Finished)
             _series.Reset();
         _interrupted = false;
+        _fast = fast;
         _tracePath = tracePath;
         _trace = tracePath is null ? null : new(TraceCapacity);
         _droppedFrames = 0;
@@ -114,7 +118,11 @@ public partial class ServeDrill : Node3D
         var collider = fresh && _poseState == PlatformState.Recognized ? _surface : null;
         _trial.Tick((float)delta, fresh, collider, _headPosition);
         if (_trial.State != before)
+        {
             _series.Record(_trial.State);
+            if (_series.Finished)
+                SeriesCompleted?.Invoke(_series.Contacts, _series.Successes);
+        }
         if (_trace is not null && _trial.State != ServeState.Countdown)
             TraceStep((float)delta, before, fresh);
         Draw();
@@ -142,6 +150,7 @@ public partial class ServeDrill : Node3D
                 Version = ProjectSettings.GetSetting("application/config/version").AsString(),
                 RecordedAt = DateTimeOffset.UtcNow,
                 DroppedFrames = _droppedFrames,
+                Fast = _fast,
                 _trial.ContactPoint,
                 _trial.Landing,
                 _trial.StoppedNearPlayer,
@@ -181,7 +190,7 @@ public partial class ServeDrill : Node3D
 
         const float step = 1f / 60;
         var replay = new ServeTrial();
-        replay.Start(Math.Max(trace.Frames[0].Head.Y, launch.Center.Y + 0.18f), true);
+        replay.Start(Math.Max(trace.Frames[0].Head.Y, launch.Center.Y + 0.18f), true, fast: trace.Fast);
         for (int i = 0; i < 200 && !replay.WaitingForPlatform; i++)
             replay.Tick(step, true, null, trace.Frames[0].Head);
 

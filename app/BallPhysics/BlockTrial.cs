@@ -17,6 +17,7 @@ internal sealed class BlockTrial
     private ContactSurface? _previousLeft;
     private ContactSurface? _previousRight;
     private bool _aimRight;
+    private float _flightSeconds;
 
     public BlockState State { get; private set; }
     public Vector3 Position { get; private set; }
@@ -28,7 +29,7 @@ internal sealed class BlockTrial
     public int Countdown => (int)MathF.Ceiling(_countdown);
     public static float HeightFor(float headHeight) => Math.Clamp(headHeight - 0.58f, 0.65f, 1.5f);
 
-    public void Start(float height, bool aimRight = false)
+    public void Start(float height, bool aimRight = false, float preparation = ServeTrial.PreparationSeconds, bool fast = false)
     {
         if (Active || !float.IsFinite(height))
             return;
@@ -36,7 +37,8 @@ internal sealed class BlockTrial
         NetHeight = HeightFor(height);
         Position = new(0, height + 0.45f, -3.4f);
         Contact = null;
-        _countdown = ServeTrial.PreparationSeconds;
+        _countdown = preparation;
+        _flightSeconds = fast ? 0.68f : 0.78f;
         _lostTime = 0;
         _previousLeft = _previousRight = null;
         _aimRight = aimRight;
@@ -62,7 +64,7 @@ internal sealed class BlockTrial
             if (_countdown > 0 || !tracked || !readyToLaunch || left is not { } l || right is not { } r)
                 return;
 
-            const float flight = 0.78f;
+            float flight = _flightSeconds;
             var palm = _aimRight ? r : l;
             Vector3 aim = palm.Center + palm.Normal * 0.03f;
             _velocity = (aim - Position - Gravity * (0.5f * flight * flight)) / flight;

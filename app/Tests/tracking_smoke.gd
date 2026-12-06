@@ -21,6 +21,9 @@ func _run() -> void:
 	root.add_child(lab)
 	var status: Label3D = lab.get_node("Panel/Status")
 	await create_timer(0.5).timeout
+	check(lab.get_node("Panel/Title").text == "VOLLEYLAB  /  ТРЕНИРОВКА", "opens the training menu")
+	press(KEY_D)
+	await create_timer(0.3).timeout
 	check("СИМУЛЯЦИЯ" in status.text and "Скорректируйте" in status.text, "simulated, uncalibrated")
 	press(KEY_T)
 	await create_timer(0.3).timeout
@@ -52,6 +55,7 @@ func _run() -> void:
 	lab = LAB.instantiate()
 	root.add_child(lab)
 	status = lab.get_node("Panel/Status")
+	press(KEY_D)
 	await create_timer(0.5).timeout
 	check("Образцы 1/3" in status.text and "Платформа распознана" in status.text, "reload")
 	press(KEY_L)
@@ -219,6 +223,33 @@ func _run() -> void:
 	press(KEY_T)
 	await create_timer(0.3).timeout
 	check(not block.visible and "Образцы 2/3" in status.text, "block exits to the existing calibration")
+	press(KEY_H)
+	await create_timer(0.25).timeout
+	check("Блок · касания 4/5 · за сетку 4/5" in status.text and
+		"Приём · принято 4/5 · в цель 3/5" in status.text, "history shows one completed series per drill")
+	press(KEY_M)
+	await create_timer(0.25).timeout
+	press(KEY_F1)
+	press(KEY_F2)
+	await create_timer(0.25).timeout
+	check("Подготовка · 5 с" in status.text and "Темп · быстрый" in status.text, "setting controls change preparation and speed")
+	root.remove_child(lab)
+	lab.queue_free()
+	lab = LAB.instantiate()
+	root.add_child(lab)
+	status = lab.get_node("Panel/Status")
+	press(KEY_M)
+	await create_timer(0.25).timeout
+	check("Подготовка · 5 с" in status.text and "Темп · быстрый" in status.text, "settings survive restart")
+	press(KEY_H)
+	await create_timer(0.25).timeout
+	check("Блок · касания 4/5 · за сетку 4/5" in status.text, "history survives restart")
+	press(KEY_B)
+	press(KEY_7)
+	await create_timer(0.35).timeout
+	press(KEY_SPACE)
+	await create_timer(3.8).timeout
+	check("Мяч через" in status.text, "block uses saved five-second preparation")
 	quit(1 if _failed else 0)
 
 func press(code: Key) -> void:

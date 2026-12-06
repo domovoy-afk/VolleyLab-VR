@@ -97,3 +97,10 @@ text = "Блок"
 pixel_size = 0.00165
 font_size = 38
 outline_size = 0
+
+[node name="Menu" type="Label3D" parent="Panel"]
+position = Vector3(0.71, 0.40, 0.024)
+text = "Меню"
+pixel_size = 0.00165
+font_size = 38
+outline_size = 0

@@ -87,13 +87,15 @@ public partial class BlockDrill : Node3D
         _eastPost.Position = new(BlockTrial.NetHalfWidth, (height + 0.06f) / 2, BlockTrial.NetZ);
     }
 
-    public void Start(float height, string? tracePath)
+    internal event Action<int, int>? SeriesCompleted;
+
+    public void Start(float height, string? tracePath, float preparation, bool fast)
     {
         if (_trial.Active || !float.IsFinite(height))
             return;
         if (_series.Finished)
             _series.Reset();
-        _trial.Start(height, aimRight: _series.Completed % 2 == 1);
+        _trial.Start(height, aimRight: _series.Completed % 2 == 1, preparation, fast);
         SetNetHeight(_trial.NetHeight);
         _tracePath = tracePath;
         _trace = tracePath is null ? null : new(TraceCapacity);
@@ -163,7 +165,11 @@ public partial class BlockDrill : Node3D
         var head = OpenXrHands.ToNumerics(_head);
         _trial.Tick((float)delta, head, fresh, _left, _right, leftReady && rightReady);
         if (_trial.State != before)
+        {
             _series.Record(_trial.State);
+            if (_series.Finished)
+                SeriesCompleted?.Invoke(_series.Contacts, _series.Successes);
+        }
         if (_trace is not null && _trial.State != BlockState.Waiting)
             TraceStep((float)delta, before, from, head, fresh);
 

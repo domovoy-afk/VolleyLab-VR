@@ -27,6 +27,9 @@ public partial class TrackingLab : Node3D
     private ServeDrill _drill = null!;
     private BlockDrill _block = null!;
     private bool _blocking;
+    private enum MenuPage { Exercise, Home, Settings, History }
+    private MenuPage _menu;
+    private TrainingProgress _progress = null!;
     private bool _training;
     private Label3D[] _controls = null!;
     private MeshInstance3D _platform = null!;
@@ -60,7 +63,7 @@ public partial class TrackingLab : Node3D
         _status = _panel.GetNode<Label3D>("Status");
         _title = _panel.GetNode<Label3D>("Title");
         _controls = new[] { _panel.GetNode<Label3D>("Calibration"), _panel.GetNode<Label3D>("Log"),
-            _panel.GetNode<Label3D>("Mode"), _panel.GetNode<Label3D>("Block") };
+            _panel.GetNode<Label3D>("Mode"), _panel.GetNode<Label3D>("Block"), _panel.GetNode<Label3D>("Menu") };
         _drill = origin.GetNode<ServeDrill>("ServeDrill");
         _block = origin.GetNode<BlockDrill>("BlockDrill");
         _leftDisplay = new HandDisplay(origin);
@@ -89,9 +92,12 @@ public partial class TrackingLab : Node3D
         if (!GetViewport().UseXR)
             _desktop.Current = true;
         _profiles = CalibrationStorage.Load(_simulated);
+        _progress = new TrainingProgress(_simulated);
+        _drill.SeriesCompleted += (contacts, successes) => _progress.Record(false, contacts, successes);
+        _block.SeriesCompleted += (contacts, successes) => _progress.Record(true, contacts, successes);
         _controls[0].Text = "Калибровка";
         _controls[1].Text = "Лог: выкл.";
-        SetTraining(false);
+        ShowMenu(MenuPage.Home);
         if (OS.IsDebugBuild() && Array.Exists(OS.GetCmdlineUserArgs(), arg => arg == "--replay-last-serve"))
             ServeDrill.ReplayLastServe(CalibrationStorage.DiagnosticPath("last-serve.json", _simulated));
     }
@@ -136,10 +142,16 @@ public partial class TrackingLab : Node3D
             case Key.Key3: _simulation = 3; break;
             case Key.Key4: _simulation = 4; break;
             case Key.Key5: _simulation = 5; break;
-            case Key.C: Activate(0); break;
-            case Key.L: Activate(1); break;
-            case Key.T: Activate(2); break;
-            case Key.B: Activate(3); break;
+            case Key.C when _menu == MenuPage.Exercise: Activate(0); break;
+            case Key.L when _menu == MenuPage.Exercise: Activate(1); break;
+            case Key.T: SetTraining(_menu == MenuPage.Home || !_training && !_blocking); break;
+            case Key.B: SetTraining(false, blocking: true); break;
+            case Key.D: SetTraining(false); break;
+            case Key.Escape: ShowMenu(MenuPage.Home); break;
+            case Key.M: ShowMenu(MenuPage.Settings); break;
+            case Key.H: ShowMenu(MenuPage.History); break;
+            case Key.F1 when _menu == MenuPage.Settings: Activate(0); break;
+            case Key.F2 when _menu == MenuPage.Settings: Activate(1); break;
             case Key.Space when _training || _blocking: Activate(0); break;
             case Key.Key6: _simulation = 6; break;
             case Key.Key7: _simulation = 7; break;
@@ -304,6 +316,37 @@ public partial class TrackingLab : Node3D
 
     private void Activate(int index)
     {
+        if (_menu == MenuPage.Home)
+        {
+            switch (index)
+            {
+                case 0: SetTraining(true); break;
+                case 1: SetTraining(false, blocking: true); break;
+                case 2: SetTraining(false); break;
+                case 3: ShowMenu(MenuPage.Settings); break;
+                case 4: ShowMenu(MenuPage.History); break;
+            }
+            return;
+        }
+        if (_menu is MenuPage.Settings or MenuPage.History)
+        {
+            if (index == 2)
+                ShowMenu(MenuPage.Home);
+            else if (_menu == MenuPage.Settings)
+            {
+                if (index == 0)
+                    _progress.CyclePreparation();
+                if (index == 1)
+                    _progress.ToggleSpeed();
+                _refresh = 0.12f;
+            }
+            return;
+        }
+        if (index == 4 || (index == 2 && (_training || _blocking)))
+        {
+            ShowMenu(MenuPage.Home);
+            return;
+        }
         if (index == 2)
         {
             SetTraining(!_training && !_blocking);
@@ -321,7 +364,8 @@ public partial class TrackingLab : Node3D
                 _block.Reset();
             else if (_simulated || _focused)
                 _block.Start(HeadPosition.Y,
-                    _logging ? CalibrationStorage.DiagnosticPath("last-block.json", _simulated) : null);
+                    _logging ? CalibrationStorage.DiagnosticPath("last-block.json", _simulated) : null,
+                    _progress.PreparationSeconds, _progress.Fast);
             return;
         }
 
@@ -331,7 +375,8 @@ public partial class TrackingLab : Node3D
                 _drill.Clear();
             else if (_profiles.Length > 0)
                 _drill.Serve(HeadPosition.Y, _simulated || _focused,
-                    _logging ? CalibrationStorage.DiagnosticPath("last-serve.json", _simulated) : null);
+                    _logging ? CalibrationStorage.DiagnosticPath("last-serve.json", _simulated) : null,
+                    _progress.PreparationSeconds, _progress.Fast);
             return;
         }
 
@@ -356,6 +401,7 @@ public partial class TrackingLab : Node3D
 
     private void SetTraining(bool enabled, bool blocking = false)
     {
+        _menu = MenuPage.Exercise;
         _training = enabled;
         _blocking = blocking;
         _capturing = false;
@@ -368,13 +414,46 @@ public partial class TrackingLab : Node3D
         _title.Text = blocking ? "VOLLEYLAB  /  БЛОК" : enabled ? "VOLLEYLAB  /  ПРИЁМ ПОДАЧИ" : "VOLLEYLAB  /  ДИАГНОСТИКА";
         _controls[0].Text = blocking ? "Пуск" : enabled ? "Подать" : "Калибровка";
         _controls[1].Text = exercise ? "Сброс серии" : (_logging ? "Лог: вкл." : "Лог: выкл.");
-        _controls[2].Text = exercise ? "Диагностика" : "Площадка";
+        _controls[2].Text = exercise ? "Меню" : "Приём";
         _controls[3].Visible = !exercise;
+        _controls[3].Text = "Блок";
+        _controls[4].Visible = !exercise;
+        _controls[4].Text = "Меню";
         _controls[0].Position = _controls[0].Position with { X = exercise ? -0.64f : -0.75f };
         _controls[1].Position = _controls[1].Position with { X = exercise ? 0 : -0.25f };
         _controls[2].Position = _controls[2].Position with { X = exercise ? 0.63f : 0.25f };
+        _controls[3].Position = _controls[3].Position with { X = 0.75f };
+        for (int i = 0; i < 4; i++)
+            _controls[i].Position = _controls[i].Position with { Y = -0.42f };
+        _controls[0].Visible = _controls[1].Visible = true;
+        _controls[4].Position = new Vector3(0.71f, 0.40f, 0.024f);
         _gazeTarget = -1;
         _refresh = 0.12f;
+    }
+
+    private void ShowMenu(MenuPage page)
+    {
+        SetTraining(false);
+        _menu = page;
+        _title.Text = page switch
+        {
+            MenuPage.Settings => "VOLLEYLAB  /  НАСТРОЙКИ",
+            MenuPage.History => "VOLLEYLAB  /  ИСТОРИЯ",
+            _ => "VOLLEYLAB  /  ТРЕНИРОВКА"
+        };
+        _controls[0].Visible = _controls[1].Visible = page != MenuPage.History;
+        _controls[3].Visible = _controls[4].Visible = page == MenuPage.Home;
+        _controls[0].Text = page == MenuPage.Home ? "Приём" : "Подготовка";
+        _controls[1].Text = page == MenuPage.Home ? "Блок" : "Темп";
+        _controls[2].Text = page == MenuPage.Home ? "Диагностика" : "Назад";
+        _controls[3].Text = "Настройки";
+        _controls[3].Position = new Vector3(-0.36f, -0.41f, 0.024f);
+        _controls[4].Text = "История";
+        _controls[4].Position = new Vector3(0.36f, -0.41f, 0.024f);
+        _controls[0].Position = new Vector3(-0.65f, -0.19f, 0.024f);
+        _controls[1].Position = new Vector3(0, -0.19f, 0.024f);
+        _controls[2].Position = new Vector3(page == MenuPage.History ? 0 : 0.65f,
+            page == MenuPage.History ? -0.41f : -0.19f, 0.024f);
     }
 
     private void UpdateCapture(PlatformPose? pose, bool stable, float seconds)
@@ -401,6 +480,17 @@ public partial class TrackingLab : Node3D
     private void UpdateStatus(PlatformPose? p, PlatformState state, HandPose left, HandPose right,
         ArmPose leftArm, ArmPose rightArm, Color color)
     {
+        if (_menu != MenuPage.Exercise)
+        {
+            _status.Modulate = new Color("dcf4ff");
+            _status.Text = _menu switch
+            {
+                MenuPage.Settings => $"Подготовка · {_progress.PreparationSeconds:0.##} с\nТемп · {(_progress.Fast ? "быстрый" : "обычный")}",
+                MenuPage.History => HistoryText(),
+                _ => _profiles.Length == 0 ? "Для приёма запишите образец в диагностике" : "Выберите упражнение"
+            };
+            return;
+        }
         if (_blocking)
         {
             _status.Modulate = new Color("dcf4ff");
@@ -439,6 +529,23 @@ public partial class TrackingLab : Node3D
             $"Локти: {SourceLabel(leftArm.Source)} / {SourceLabel(rightArm.Source)}\n{capture}";
     }
 
+    private string HistoryText()
+    {
+        var history = _progress.History;
+        if (history.Length == 0)
+            return "Завершите серию, чтобы увидеть результат";
+
+        var lines = new System.Text.StringBuilder();
+        for (int i = history.Length - 1; i >= 0; i--)
+        {
+            var entry = history[i];
+            lines.AppendLine(entry.Block
+                ? $"Блок · касания {entry.Contacts}/5 · за сетку {entry.Successes}/5"
+                : $"Приём · принято {entry.Contacts}/5 · в цель {entry.Successes}/5");
+        }
+        return lines.ToString().TrimEnd();
+    }
+
     private static string SourceLabel(PoseSource source) => source switch
     {
         PoseSource.Optical => "Оптика", PoseSource.Controller => "Контроллер",
@@ -455,7 +562,7 @@ public partial class TrackingLab : Node3D
         if (file is null || file.GetLength() >= 262144)
         {
             _logging = false;
-            if (!_training && !_blocking) _controls[1].Text = "Лог: выкл.";
+            if (_menu == MenuPage.Exercise && !_training && !_blocking) _controls[1].Text = "Лог: выкл.";
             _message = "Лог недоступен или заполнен";
             return;
         }

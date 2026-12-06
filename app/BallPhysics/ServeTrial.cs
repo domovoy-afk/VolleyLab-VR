@@ -16,6 +16,7 @@ public sealed class ServeTrial
     private static readonly Vector3 Gravity = new(0, -9.81f, 0);
 
     private float _countdown;
+    private float _flightSeconds;
     private float _headHeight;
     private float _lostTime;
     private Vector3 _velocity;
@@ -32,7 +33,7 @@ public sealed class ServeTrial
     public float Countdown => _countdown;
     public bool WaitingForPlatform => State == ServeState.Countdown && _countdown == 0;
 
-    public bool Start(float headHeight, bool sessionFocused)
+    public bool Start(float headHeight, bool sessionFocused, float preparation = PreparationSeconds, bool fast = false)
     {
         if (Active || !sessionFocused || !float.IsFinite(headHeight))
             return false;
@@ -41,7 +42,8 @@ public sealed class ServeTrial
         Landing = null;
         ContactPoint = null;
         StoppedNearPlayer = false;
-        _countdown = PreparationSeconds;
+        _countdown = preparation;
+        _flightSeconds = fast ? 0.98f : 1.25f;
         _lostTime = 0;
         _previous = null;
         _headHeight = headHeight;
@@ -83,7 +85,7 @@ public sealed class ServeTrial
             if (_countdown == 0 && trackingAvailable && surface is { } platform && IsInReceptionArea(platform.Center))
             {
                 // Aim at the detected platform once. From here the ball follows its own trajectory.
-                const float flight = 1.25f;
+                float flight = _flightSeconds;
                 var reception = platform.Center + platform.Normal * (BallRadius * 0.35f);
                 _velocity = (reception - Source - Gravity * (0.5f * flight * flight)) / flight;
                 _previous = platform;
