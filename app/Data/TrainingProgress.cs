@@ -3,13 +3,16 @@ using System.IO;
 using System.Linq;
 using System.Text.Json;
 using Godot;
+using VolleyLab.Training;
 
 namespace VolleyLab.Data;
 
 internal sealed class TrainingProgress
 {
-    public sealed record Result(bool Block, int Contacts, int Successes);
-    public sealed record Snapshot(int Preparation, bool Fast, Result[] History);
+    public sealed record Result(bool Block, int Contacts, int Successes, int Attempts = TrainingSeries.Length,
+        DateTimeOffset? Date = null, int? Level = null, float? Reaction = null);
+    public sealed record Snapshot(int Preparation, bool Fast, Result[] History,
+        int Level = 0, int Attempts = TrainingSeries.Length);
 
     private readonly string _path;
     private Snapshot _value = new(0, false, Array.Empty<Result>());
@@ -23,9 +26,11 @@ internal sealed class TrainingProgress
                 { Preparation: >= 0 and <= 2, History: not null } saved)
                 _value = saved with
                 {
+                    Level = Math.Clamp(saved.Level, 0, 2),
+                    Attempts = Math.Clamp(saved.Attempts, TrainingSeries.Minimum, TrainingSeries.Maximum),
                     History = saved.History.Where(result => result is
-                        { Contacts: >= 0 and <= 5, Successes: >= 0 } && result.Successes <= result.Contacts)
-                        .TakeLast(5).ToArray()
+                        { Attempts: >= TrainingSeries.Minimum and <= TrainingSeries.Maximum, Contacts: >= 0, Successes: >= 0 }
+                        && result.Contacts <= result.Attempts && result.Successes <= result.Contacts).TakeLast(5).ToArray()
                 };
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException)
@@ -36,7 +41,10 @@ internal sealed class TrainingProgress
 
     public float PreparationSeconds => _value.Preparation switch { 1 => 5f, 2 => 2f, _ => 3.25f };
     public bool Fast => _value.Fast;
+    public int Level => _value.Level;
+    public int Attempts => _value.Attempts;
     public Result[] History => _value.History;
+    public static string LevelName(int level) => level switch { 2 => "Продвинутый", 1 => "Средний", _ => "Начальный" };
 
     public void CyclePreparation()
     {
@@ -50,9 +58,30 @@ internal sealed class TrainingProgress
         Save();
     }
 
-    public void Record(bool block, int contacts, int successes)
+    public void CycleLevel()
     {
-        _value = _value with { History = _value.History.Append(new(block, contacts, successes)).TakeLast(5).ToArray() };
+        _value = _value with { Level = (_value.Level + 1) % 3 };
+        Save();
+    }
+
+    public void CycleAttempts()
+    {
+        int attempts = _value.Attempts switch { 3 => 5, 5 => 10, _ => 3 };
+        _value = _value with { Attempts = attempts };
+        Save();
+    }
+
+    public void ClearHistory()
+    {
+        _value = _value with { History = Array.Empty<Result>() };
+        Save();
+    }
+
+    public void Record(bool block, TrainingSeries series)
+    {
+        var result = new Result(block, series.Contacts, series.Successes, series.Limit,
+            DateTimeOffset.Now, Level, series.MeanReaction);
+        _value = _value with { History = _value.History.Append(result).TakeLast(5).ToArray() };
         Save();
     }
 

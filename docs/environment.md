@@ -24,3 +24,5 @@ Git 2.56.0.windows.4 и VS Code 1.109.5 уже были доступны. Сущ
 5. Из корня проекта запустите `./tools/VolleyLab.ps1 -Task Test` и `./tools/VolleyLab.ps1 -Task Export`. Первый запуск восстанавливает закреплённые зависимости через NuGet и Gradle. Команда экспорта создаёт локальный отладочный ключ, использует пресет «Quest 3S» и проверяет подпись и ABI. Новый APK появляется в `artifacts/`.
 
 Скрипт задаёт `DOTNET_ROOT`, `DOTNET_CLI_HOME`, `NUGET_PACKAGES`, `JAVA_HOME`, `ANDROID_HOME`, `GRADLE_USER_HOME` и `PATH` для текущего процесса. Системные значения сохраняются. Настройки редактора, SDK, Gradle-кэш, скомпилированные файлы и ключи исключены из Git.
+
+Для релизной сборки 1.0 запустите `./tools/VolleyLab.ps1 -Task Export -Release` с переменными `GODOT_ANDROID_KEYSTORE_RELEASE_PATH`, `GODOT_ANDROID_KEYSTORE_RELEASE_USER` и `GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD`. Для обновления существующей установки нужна совместимая подпись. Android-параметры инструментов и Gradle-кэш остаются внутри `.toolchain`. Если Windows блокирует чтение JAR в старом процессе Gradle, остановите процесс проекта и повторите из новой сессии.

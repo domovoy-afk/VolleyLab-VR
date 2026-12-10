@@ -274,4 +274,34 @@ Require(machine.Start(testHead.Y, true, machine: true) && machine.Position.Z < -
 for (int i = 0; i < 510 && machine.Active; i++)
     machine.Tick(1f / 60, true, receptionPose, testHead);
 Require(machine.ContactPoint.HasValue, "the longer serve still rebounds from a held reception platform");
+
+var leftServe = new ServeTrial();
+var rightServe = new ServeTrial();
+leftServe.Start(testHead.Y, true, preparation: 0, machine: true, aimOffset: new(-0.18f, 0));
+rightServe.Start(testHead.Y, true, preparation: 0, machine: true, aimOffset: new(0.18f, 0));
+for (int i = 0; i < 45; i++)
+{
+    leftServe.Tick(1f / 60, true, receptionPose, testHead);
+    rightServe.Tick(1f / 60, true, receptionPose, testHead);
+}
+Require(rightServe.Position.X - leftServe.Position.X > 0.1f, "one machine throws distinct left and right trajectories");
+
+series.Configure(3);
+series.Record(BlockState.Returned, 0.2f);
+series.Record(BlockState.TrackingLost, 0.08f);
+series.Record(BlockState.Outside);
+series.Record(BlockState.Miss, 0.4f);
+Require(series.Finished && series.Limit == 3 && series.MeanReaction is { } mean && MathF.Abs(mean - 0.3f) < 0.001f,
+    "custom length and mean reaction ignore interruptions and unmeasurable attempts");
+
+block.Reset();
+block.Start(testHead.Y, aimRight: true, preparation: 0);
+for (int i = 0; i < 100 && block.State == BlockState.Waiting; i++)
+    block.Tick(1f / 60, testHead, true, leftPalm, rightPalm, true);
+block.Tick(1f / 60, testHead, true, leftPalm, rightPalm, true);
+Require(block.ReactionSeconds is null && block.StrikeOrigin.X > 0, "stationary starting pose is not a reaction to a right attack");
+var raisedPalm = rightPalm with { Center = rightPalm.Center + Vector3.UnitY * 0.05f };
+block.Tick(1f / 60, testHead, true, leftPalm, raisedPalm, true);
+Require(block.ReactionSeconds is { } reaction && MathF.Abs(reaction - 2f / 60) < 0.001f,
+    "first tracked movement toward the attack is timed from the strike");
 Console.WriteLine($"{passes} checks passed.");

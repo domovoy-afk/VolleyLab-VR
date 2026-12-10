@@ -16,15 +16,16 @@ internal sealed class BlockAttacker
     private readonly MeshInstance3D[] _calves = new MeshInstance3D[2];
     private readonly MeshInstance3D[] _shoes = new MeshInstance3D[2];
 
-    public Node3D Root { get; } = new() { Name = "Attacker" };
+    public Node3D Root { get; } = new();
 
-    public BlockAttacker()
+    public BlockAttacker(bool setter = false)
     {
+        Root.Name = setter ? "Setter" : "Attacker";
         var skin = Material("d09d77");
-        var orange = Material("fc8137");
+        var jersey = Material(setter ? "45adba" : "fc8137");
         var navy = Material("203449");
         var white = Material("e7eefa");
-        _shirt = Add(new BoxMesh { Size = new(0.44f, 0.49f, 0.25f) }, orange);
+        _shirt = Add(new BoxMesh { Size = new(0.44f, 0.49f, 0.25f) }, jersey);
         _shorts = Add(new BoxMesh { Size = new(0.36f, 0.22f, 0.24f) }, navy);
         _head = Add(Sphere(0.10f, 0.245f), skin);
         _hair = Add(Sphere(0.104f, 0.115f), Material("30251e"));
@@ -32,7 +33,7 @@ internal sealed class BlockAttacker
         _hand.Name = "StrikeHand";
         for (int i = 0; i < 2; i++)
         {
-            _upperArms[i] = Add(Limb(0.064f), orange);
+            _upperArms[i] = Add(Limb(0.064f), jersey);
             _forearms[i] = Add(Limb(0.048f), skin);
             _thighs[i] = Add(Limb(0.083f), navy);
             _calves[i] = Add(Limb(0.058f), skin);
@@ -40,12 +41,14 @@ internal sealed class BlockAttacker
         }
         _shirt.AddChild(new Label3D
         {
-            Text = "7", PixelSize = 0.0029f, FontSize = 52, OutlineSize = 0,
+            Text = setter ? "3" : "7", PixelSize = 0.0029f, FontSize = 52, OutlineSize = 0,
             Position = new Vector3(0, 0.03f, 0.128f)
         });
     }
 
-    public void Pose(Vector3 strike, float approach, float recovery)
+    public Vector3 HandPosition => _hand.Position;
+
+    public void Pose(Vector3 strike, float approach, float recovery, bool setting = false)
     {
         float run = Mathf.SmoothStep(0, 1, approach);
         float jump = Mathf.SmoothStep(0.65f, 1, approach) * (1 - Mathf.SmoothStep(0, 0.34f, recovery));
@@ -53,7 +56,8 @@ internal sealed class BlockAttacker
             Mathf.SmoothStep(0, 0.18f, approach) * (1 - Mathf.SmoothStep(0.64f, 0.94f, approach));
         float hitSide = strike.X < 0 ? -1 : 1;
         float lift = Mathf.Max(0, strike.Y - 1.94f) * jump;
-        Vector3 position = new(strike.X - hitSide * 0.27f, lift, strike.Z - 1.9f + 1.55f * run);
+        Vector3 position = new(strike.X - hitSide * 0.27f, setting ? 0 : lift,
+            strike.Z - (setting ? 0.35f : 1.9f - 1.55f * run));
         _shirt.Position = position + Vector3.Up * 1.29f;
         _shorts.Position = position + Vector3.Up * 0.99f;
         _head.Position = position + Vector3.Up * 1.66f;

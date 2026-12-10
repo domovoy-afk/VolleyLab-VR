@@ -45,6 +45,8 @@ public partial class TrackingLab : Node3D
     private int _simulation = 1;
     private int _gazeTarget = -1;
     private bool _gazeActivated;
+    private bool _pinchArmed;
+    private bool _confirmClear;
     private float _gazeTime;
     private float _stableTime;
     private float _refresh;
@@ -64,7 +66,8 @@ public partial class TrackingLab : Node3D
         _status = _panel.GetNode<Label3D>("Status");
         _title = _panel.GetNode<Label3D>("Title");
         _controls = new[] { _panel.GetNode<Label3D>("Calibration"), _panel.GetNode<Label3D>("Log"),
-            _panel.GetNode<Label3D>("Mode"), _panel.GetNode<Label3D>("Block"), _panel.GetNode<Label3D>("Menu") };
+            _panel.GetNode<Label3D>("Mode"), _panel.GetNode<Label3D>("Block"), _panel.GetNode<Label3D>("Menu"),
+            _panel.GetNode<Label3D>("Extra") };
         _drill = origin.GetNode<ServeDrill>("ServeDrill");
         _block = origin.GetNode<BlockDrill>("BlockDrill");
         _leftDisplay = new HandDisplay(origin);
@@ -94,8 +97,8 @@ public partial class TrackingLab : Node3D
             _desktop.Current = true;
         _profiles = CalibrationStorage.Load(_simulated);
         _progress = new TrainingProgress(_simulated);
-        _drill.SeriesCompleted += (contacts, successes) => _progress.Record(false, contacts, successes);
-        _block.SeriesCompleted += (contacts, successes) => _progress.Record(true, contacts, successes);
+        _drill.SeriesCompleted += series => _progress.Record(false, series);
+        _block.SeriesCompleted += series => _progress.Record(true, series);
         _controls[0].Text = "Калибровка";
         _controls[1].Text = "Лог: выкл.";
         ShowMenu(MenuPage.Home);
@@ -132,6 +135,7 @@ public partial class TrackingLab : Node3D
         _drill.InvalidateTracking();
         _block.InvalidateTracking();
         _stableTime = 0;
+        _pinchArmed = false;
     }
 
     public override void _UnhandledKeyInput(InputEvent @event)
@@ -156,6 +160,10 @@ public partial class TrackingLab : Node3D
             case Key.F1 when _menu == MenuPage.Settings: Activate(0); break;
             case Key.F2 when _menu == MenuPage.Settings: Activate(1); break;
             case Key.F3 when _menu == MenuPage.Settings: Activate(3); break;
+            case Key.F4 when _menu == MenuPage.Settings: Activate(4); break;
+            case Key.F5 when _menu == MenuPage.Settings: Activate(5); break;
+            case Key.Delete when _menu == MenuPage.History: Activate(3); break;
+            case Key.P when _training || _blocking: Activate(3); break;
             case Key.Space when _training || _blocking: Activate(0); break;
             case Key.Key6: _simulation = 6; break;
             case Key.Key7: _simulation = 7; break;
@@ -168,16 +176,16 @@ public partial class TrackingLab : Node3D
     {
         if (_frameTiming.Enabled && (_focused || _simulated))
         {
-            if (_training)
+            if (_training && !_drill.Paused)
                 _frameTiming.Sample("receive", _drill.InFlight);
-            if (_blocking)
+            if (_blocking && !_block.Paused)
                 _frameTiming.Sample("block", _block.InFlight);
         }
         var seconds = (float)delta;
-        if (_focused)
-            UpdateGaze(seconds);
         var leftRaw = ReadHand(true, _leftJoints);
         var rightRaw = ReadHand(false, _rightJoints);
+        if (_focused)
+            UpdateGaze(seconds, ReadPinch(leftRaw, _leftJoints, rightRaw, _rightJoints));
         var left = _leftFilter.Update(leftRaw, seconds);
         var right = _rightFilter.Update(rightRaw, seconds);
         var head = HeadPosition;
@@ -231,7 +239,7 @@ public partial class TrackingLab : Node3D
         if (!_simulated)
         {
             if (_focused)
-                return OpenXrHands.Read(left, joints, _blocking);
+                return OpenXrHands.Read(left, joints, _blocking || _menu != MenuPage.Exercise);
             Array.Clear(joints);
             return default;
         }
@@ -292,7 +300,28 @@ public partial class TrackingLab : Node3D
         _platformMaterial.AlbedoColor = new Color(color, state == PlatformState.Unavailable ? 0.12f : 0.32f);
     }
 
-    private void UpdateGaze(float seconds)
+    private bool ReadPinch(HandPose left, Vector3?[] leftJoints, HandPose right, Vector3?[] rightJoints)
+    {
+        static float? Distance(HandPose pose, Vector3?[] joints) =>
+            pose.Source is PoseSource.Optical or PoseSource.RuntimeHand &&
+            joints[(int)XRHandTracker.HandJoint.ThumbTip] is { } thumb &&
+            joints[(int)XRHandTracker.HandJoint.IndexFingerTip] is { } index ? thumb.DistanceTo(index) : null;
+
+        float? l = Distance(left, leftJoints), r = Distance(right, rightJoints);
+        if (!l.HasValue && !r.HasValue)
+        {
+            _pinchArmed = false;
+            return false;
+        }
+        if (l is not < 0.044f && r is not < 0.044f)
+            _pinchArmed = true;
+        if (!_pinchArmed || (l is not <= 0.026f && r is not <= 0.026f))
+            return false;
+        _pinchArmed = false;
+        return true;
+    }
+
+    private void UpdateGaze(float seconds, bool pinch)
     {
         int hit = -1;
         for (int i = 0; i < _controls.Length; i++)
@@ -306,7 +335,7 @@ public partial class TrackingLab : Node3D
                 continue;
             float distance = -from.Z / (to.Z - from.Z);
             var point = from.Lerp(to, distance);
-            if (distance > 0 && MathF.Abs(point.X) < 0.24f && MathF.Abs(point.Y) < 0.1f)
+            if (distance > 0 && MathF.Abs(point.X) < 0.22f && MathF.Abs(point.Y) < 0.095f)
                 hit = i;
         }
 
@@ -316,7 +345,8 @@ public partial class TrackingLab : Node3D
             _gazeTime = 0;
             _gazeActivated = false;
         }
-        if (hit >= 0 && !_gazeActivated && (_gazeTime += seconds) >= 1.1f)
+        _gazeTime += seconds;
+        if (hit >= 0 && !_gazeActivated && (pinch || _gazeTime >= 1.1f))
         {
             Activate(hit);
             _gazeActivated = true;
@@ -336,6 +366,7 @@ public partial class TrackingLab : Node3D
                 case 2: SetTraining(false); break;
                 case 3: ShowMenu(MenuPage.Settings); break;
                 case 4: ShowMenu(MenuPage.History); break;
+                case 5: GetTree().Quit(); break;
             }
             return;
         }
@@ -351,6 +382,17 @@ public partial class TrackingLab : Node3D
                     _progress.ToggleSpeed();
                 if (index == 3)
                     _frameTiming.Toggle(CalibrationStorage.DiagnosticPath("frame-timing.csv", _simulated), _simulated);
+                if (index == 4)
+                    _progress.CycleLevel();
+                if (index == 5)
+                    _progress.CycleAttempts();
+                _refresh = 0.12f;
+            }
+            else if (index == 3 && _progress.History.Length > 0)
+            {
+                if (_confirmClear)
+                    _progress.ClearHistory();
+                _confirmClear = !_confirmClear;
                 _refresh = 0.12f;
             }
             return;
@@ -367,8 +409,14 @@ public partial class TrackingLab : Node3D
         }
         if (index == 3)
         {
-            if (!_training && !_blocking)
+            _frameTiming.ResetWindow();
+            if (_training)
+                _drill.TogglePause();
+            else if (_blocking)
+                _block.TogglePause();
+            else
                 SetTraining(false, blocking: true);
+            _refresh = 0.12f;
             return;
         }
         if (_blocking)
@@ -378,7 +426,7 @@ public partial class TrackingLab : Node3D
             else if (_simulated || _focused)
                 _block.Start(HeadPosition.Y,
                     _logging ? CalibrationStorage.DiagnosticPath("last-block.json", _simulated) : null,
-                    _progress.PreparationSeconds, _progress.Fast);
+                    _progress.PreparationSeconds, _progress.Fast || _progress.Level == 2);
             return;
         }
 
@@ -422,22 +470,23 @@ public partial class TrackingLab : Node3D
         _capture.Reset();
         bool exercise = enabled || blocking;
         var origin = exercise ? StandingPosition : Vector3.Zero;
-        _drill.SetActive(enabled, origin);
-        _block.SetActive(blocking, origin, HeadPosition.Y);
+        _drill.SetActive(enabled, origin, _progress.Level, _progress.Attempts);
+        _block.SetActive(blocking, origin, HeadPosition.Y, _progress.Attempts);
         _panel.Position = exercise ? origin + new Vector3(blocking ? -1.85f : -1.25f, 1.70f, -2.65f) :
             new Vector3(0, 1.52f, -2);
         _title.Text = blocking ? "VOLLEYLAB  /  БЛОК" : enabled ? "VOLLEYLAB  /  ПРИЁМ ПОДАЧИ" : "VOLLEYLAB  /  ДИАГНОСТИКА";
         _controls[0].Text = blocking ? "Пуск" : enabled ? "Подать" : "Калибровка";
         _controls[1].Text = exercise ? "Сброс серии" : (_logging ? "Лог: вкл." : "Лог: выкл.");
         _controls[2].Text = exercise ? "Меню" : "Приём";
-        _controls[3].Visible = !exercise;
-        _controls[3].Text = "Блок";
+        _controls[3].Visible = true;
+        _controls[3].Text = exercise ? "Пауза" : "Блок";
         _controls[4].Visible = !exercise;
+        _controls[5].Visible = false;
         _controls[4].Text = "Меню";
-        _controls[0].Position = _controls[0].Position with { X = exercise ? -0.64f : -0.75f };
-        _controls[1].Position = _controls[1].Position with { X = exercise ? 0 : -0.25f };
-        _controls[2].Position = _controls[2].Position with { X = exercise ? 0.63f : 0.25f };
-        _controls[3].Position = _controls[3].Position with { X = 0.75f };
+        _controls[0].Position = _controls[0].Position with { X = -0.75f };
+        _controls[1].Position = _controls[1].Position with { X = -0.25f };
+        _controls[2].Position = _controls[2].Position with { X = exercise ? 0.75f : 0.25f };
+        _controls[3].Position = _controls[3].Position with { X = exercise ? 0.25f : 0.75f };
         for (int i = 0; i < 4; i++)
             _controls[i].Position = _controls[i].Position with { Y = -0.42f };
         _controls[0].Visible = _controls[1].Visible = true;
@@ -450,6 +499,7 @@ public partial class TrackingLab : Node3D
     {
         SetTraining(false);
         _menu = page;
+        _confirmClear = false;
         _title.Text = page switch
         {
             MenuPage.Settings => "VOLLEYLAB  /  НАСТРОЙКИ",
@@ -457,16 +507,16 @@ public partial class TrackingLab : Node3D
             _ => "VOLLEYLAB  /  ТРЕНИРОВКА"
         };
         _controls[0].Visible = _controls[1].Visible = page != MenuPage.History;
-        _controls[3].Visible = _controls[4].Visible = page == MenuPage.Home;
-        if (page == MenuPage.Settings)
-            _controls[3].Visible = true;
+        _controls[3].Visible = page != MenuPage.History || _progress.History.Length > 0;
+        _controls[4].Visible = _controls[5].Visible = page != MenuPage.History;
         _controls[0].Text = page == MenuPage.Home ? "Приём" : "Подготовка";
         _controls[1].Text = page == MenuPage.Home ? "Блок" : "Темп";
         _controls[2].Text = page == MenuPage.Home ? "Диагностика" : "Назад";
-        _controls[3].Text = page == MenuPage.Settings ? "Замер FPS" : "Настройки";
-        _controls[3].Position = new Vector3(page == MenuPage.Settings ? 0 : -0.36f, -0.41f, 0.024f);
-        _controls[4].Text = "История";
-        _controls[4].Position = new Vector3(0.36f, -0.41f, 0.024f);
+        _controls[3].Text = page switch { MenuPage.Settings => "Замер FPS", MenuPage.History => "Очистить", _ => "Настройки" };
+        _controls[3].Position = new Vector3(-0.65f, -0.41f, 0.024f);
+        _controls[4].Text = page == MenuPage.Settings ? "Уровень" : "История";
+        _controls[4].Position = new Vector3(0, -0.41f, 0.024f);
+        _controls[5].Text = page == MenuPage.Settings ? "Попытки" : "Выход";
         _controls[0].Position = new Vector3(-0.65f, -0.19f, 0.024f);
         _controls[1].Position = new Vector3(0, -0.19f, 0.024f);
         _controls[2].Position = new Vector3(page == MenuPage.History ? 0 : 0.65f,
@@ -502,7 +552,8 @@ public partial class TrackingLab : Node3D
             _status.Modulate = new Color("dcf4ff");
             _status.Text = _menu switch
             {
-                MenuPage.Settings => $"Подготовка · {_progress.PreparationSeconds:0.##} с\nТемп · {(_progress.Fast ? "быстрый" : "обычный")}\n{_frameTiming.Status}",
+                MenuPage.Settings => $"{TrainingProgress.LevelName(_progress.Level)} · {_progress.Attempts} попыток\n" +
+                    $"Подготовка · {_progress.PreparationSeconds:0.##} с · Темп · {(_progress.Fast ? "быстрый" : "обычный")}\n{_frameTiming.Status}",
                 MenuPage.History => HistoryText(),
                 _ => _profiles.Length == 0 ? "Для приёма запишите образец в диагностике" : "Выберите упражнение"
             };
@@ -512,12 +563,14 @@ public partial class TrackingLab : Node3D
         {
             _status.Modulate = new Color("dcf4ff");
             _controls[0].Text = _block.StartLabel;
+            _controls[3].Text = _block.Paused ? "Продолжить" : "Пауза";
             var log = _logging ? "\nЛог вкл." : "";
-            _status.Text = $"Блок с места · без прыжка\n{_block.Status}\n{_block.PoseStatus}\n{_block.SeriesStatus}{log}";
+            string measure = _block.SeriesReaction is { } reaction ? $"Реакция в серии · {reaction * 1000:F0} мс" : "Блок с места · без прыжка";
+            _status.Text = $"{measure}\n{_block.Status}\n{_block.PoseStatus}\n{_block.SeriesStatus}{log}";
             return;
         }
         string mode = _simulated ? "СИМУЛЯЦИЯ | 1–6 позы · C захват · T площадка" :
-            GetViewport().UseXR ? (_focused ? "OPENXR | наведите голову на команду" : "OPENXR | сессия без фокуса") :
+            GetViewport().UseXR ? (_focused ? "OPENXR | наведите голову и сведите два пальца" : "OPENXR | сессия без фокуса") :
             "OPENXR недоступен | запустите с --simulate";
         string label = state switch
         {
@@ -527,8 +580,11 @@ public partial class TrackingLab : Node3D
         if (_training)
         {
             string hint = _profiles.Length == 0 ? "Сначала запишите образец в диагностике" : _drill.Status;
-            string target = _logging ? "Цель · бирюзовое кольцо  |  Лог вкл." : "Цель · бирюзовое кольцо";
+            string target = _progress.Level == 0 ? "Цель · бирюзовое кольцо" : TrainingProgress.LevelName(_progress.Level);
+            if (_logging)
+                target += " · Лог вкл.";
             _controls[0].Text = _drill.ServeLabel;
+            _controls[3].Text = _drill.Paused ? "Продолжить" : "Пауза";
             _status.Modulate = color;
             _status.Text = $"{(_simulated ? "СИМУЛЯЦИЯ" : "ОСТАВАЙТЕСЬ НА МЕСТЕ")}\n{hint}\n{label}\n{_drill.SeriesStatus}\n{target}";
             return;
@@ -549,6 +605,10 @@ public partial class TrackingLab : Node3D
     private string HistoryText()
     {
         var history = _progress.History;
+        _controls[3].Visible = history.Length > 0;
+        _controls[3].Text = _confirmClear ? "Подтвердить" : "Очистить";
+        if (_confirmClear)
+            return "Очистить все результаты тренировок?";
         if (history.Length == 0)
             return "Завершите серию, чтобы увидеть результат";
 
@@ -556,9 +616,15 @@ public partial class TrackingLab : Node3D
         for (int i = history.Length - 1; i >= 0; i--)
         {
             var entry = history[i];
-            lines.AppendLine(entry.Block
-                ? $"Блок · касания {entry.Contacts}/5 · за сетку {entry.Successes}/5"
-                : $"Приём · принято {entry.Contacts}/5 · в цель {entry.Successes}/5");
+            var date = entry.Date is { } recordedAt ? $"{recordedAt:dd.MM}  " : "";
+            var level = entry.Level is { } difficulty ? $" · {TrainingProgress.LevelName(difficulty).ToLowerInvariant()}" : "";
+            var attempts = entry.Attempts;
+            string result = entry.Block
+                ? $"Блок · касания {entry.Contacts}/{attempts} · за сетку {entry.Successes}/{attempts}"
+                : $"Приём · принято {entry.Contacts}/{attempts} · в цель {entry.Successes}/{attempts}";
+            lines.AppendLine($"{date}{result} ({(double)entry.Successes / attempts:P0}){level}");
+            if (i == history.Length - 1 && entry.Reaction is > 0 and <= 2)
+                lines.AppendLine($"Реакция в последней серии · {entry.Reaction * 1000:F0} мс");
         }
         return lines.ToString().TrimEnd();
     }

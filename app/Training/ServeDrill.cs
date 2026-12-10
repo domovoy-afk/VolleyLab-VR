@@ -16,7 +16,8 @@ public partial class ServeDrill : Node3D
     private sealed record TraceFrame(float Step, string Before, string After, N.Vector3 Ball,
         N.Vector3 Head, ContactSurface? Platform, string PoseState, bool Fresh, float SampleAge,
         bool SweepChecked, float? HitFraction, float? StopFraction);
-    private sealed record ServeTrace(int DroppedFrames, TraceFrame[] Frames, bool Fast = false, bool Machine = false);
+    private sealed record ServeTrace(int DroppedFrames, TraceFrame[] Frames, bool Fast = false, bool Machine = false,
+        N.Vector2 AimOffset = default);
 
     private readonly ServeTrial _trial = new();
     private readonly TrainingSeries _series = new();
@@ -34,6 +35,9 @@ public partial class ServeDrill : Node3D
     private int _droppedFrames;
     private bool _interrupted;
     private bool _fast;
+    private bool _paused;
+    private int _level;
+    private N.Vector2 _aimOffset;
 
     public override void _Ready()
     {
@@ -46,10 +50,12 @@ public partial class ServeDrill : Node3D
         SetActive(false, Vector3.Zero);
     }
 
-    public void SetActive(bool enabled, Vector3 startPosition)
+    public void SetActive(bool enabled, Vector3 startPosition, int level = 0, int attempts = TrainingSeries.Length)
     {
         Position = startPosition with { Y = 0 };
         Clear();
+        _series.Configure(attempts);
+        _level = level;
         InvalidateTracking();
         Visible = enabled;
         SetPhysicsProcess(enabled);
@@ -58,6 +64,7 @@ public partial class ServeDrill : Node3D
     public void Clear()
     {
         _series.Reset();
+        _paused = false;
         _interrupted = false;
         _trial.Reset();
         _trace = null;
@@ -92,13 +99,33 @@ public partial class ServeDrill : Node3D
             : null;
     }
 
-    internal event Action<int, int>? SeriesCompleted;
+    internal event Action<TrainingSeries>? SeriesCompleted;
+    internal bool Paused => _paused;
+
+    internal void TogglePause()
+    {
+        _paused = !_paused;
+        _trial.ForgetMotion();
+    }
 
     public void Serve(float headHeight, bool sessionFocused, string? tracePath, float preparation, bool fast)
     {
-        if (!_trial.Start(headHeight, sessionFocused, preparation, fast, machine: true))
+        if (_paused || _trial.Active || !sessionFocused || !float.IsFinite(headHeight))
             return;
 
+        if (!Retrying)
+        {
+            int side = Random.Shared.Next(2) == 0 ? -1 : 1;
+            _aimOffset = _level switch
+            {
+                1 => new(side * 0.10f, 0),
+                2 => new(side * 0.19f, Random.Shared.Next(2) == 0 ? -0.06f : 0.05f),
+                _ => default
+            };
+        }
+        fast |= _level == 2;
+        if (!_trial.Start(headHeight, sessionFocused, preparation, fast, machine: true, aimOffset: _aimOffset))
+            return;
         if (_series.Finished)
             _series.Reset();
         _interrupted = false;
@@ -112,6 +139,8 @@ public partial class ServeDrill : Node3D
 
     public override void _PhysicsProcess(double delta)
     {
+        if (_paused)
+            return;
         _sampleAge += (float)delta;
         bool fresh = Fresh;
         var before = _trial.State;
@@ -121,7 +150,7 @@ public partial class ServeDrill : Node3D
         {
             _series.Record(_trial.State);
             if (_series.Finished)
-                SeriesCompleted?.Invoke(_series.Contacts, _series.Successes);
+                SeriesCompleted?.Invoke(_series);
         }
         if (_trace is not null && _trial.State != ServeState.Countdown)
             TraceStep((float)delta, before, fresh);
@@ -152,6 +181,7 @@ public partial class ServeDrill : Node3D
                 DroppedFrames = _droppedFrames,
                 Fast = _fast,
                 Machine = true,
+                AimOffset = _aimOffset,
                 _trial.ContactPoint,
                 _trial.Landing,
                 _trial.StoppedNearPlayer,
@@ -192,7 +222,7 @@ public partial class ServeDrill : Node3D
         const float step = 1f / 60;
         var replay = new ServeTrial();
         replay.Start(Math.Max(trace.Frames[0].Head.Y, launch.Center.Y + 0.18f), true,
-            fast: trace.Fast, machine: trace.Machine);
+            fast: trace.Fast, machine: trace.Machine, aimOffset: trace.AimOffset);
         for (int i = 0; i < 200 && !replay.WaitingForPlatform; i++)
             replay.Tick(step, true, null, trace.Frames[0].Head);
 
@@ -230,7 +260,7 @@ public partial class ServeDrill : Node3D
 
     private bool Retrying => _interrupted || _trial.State == ServeState.TrackingLost;
 
-    internal bool InFlight => (_trial.State is ServeState.Incoming or ServeState.Rebounded) && !_trial.PausedForTracking;
+    internal bool InFlight => !_paused && (_trial.State is ServeState.Incoming or ServeState.Rebounded) && !_trial.PausedForTracking;
 
     public string ServeLabel => _series.Finished ? "Новая серия" : Retrying ? "Повтор" : "Подать";
 
@@ -239,13 +269,14 @@ public partial class ServeDrill : Node3D
         get
         {
             int current = _trial.Active || Retrying ? _series.Completed + 1 : Math.Max(1, _series.Completed);
-            string progress = _series.Finished ? $"Итог {TrainingSeries.Length}/{TrainingSeries.Length}" :
-                $"Подача {current}/{TrainingSeries.Length}";
-            return $"{progress} · Принято {_series.Contacts} · В цель {_series.Successes}";
+            string progress = $"{(_series.Finished ? "Итог" : "Подача")} {current}/{_series.Limit}";
+            string accuracy = _series.Finished ? $" ({(double)_series.Successes / _series.Limit:P0})" : "";
+            return $"{progress} · Принято {_series.Contacts} · В цель {_series.Successes}{accuracy}";
         }
     }
 
-    public string Status => _trial.PausedForTracking ? "Пауза · верните кисти в поле зрения" :
+    public string Status => _paused ? "Пауза · выберите «Продолжить»" :
+        _trial.PausedForTracking ? "Пауза · верните кисти в поле зрения" :
         Retrying ? "Потерян трекинг · повторите подачу" : _trial.State switch
     {
         ServeState.Countdown when _trial.WaitingForPlatform => "Сведите кисти перед собой · ждём платформу",

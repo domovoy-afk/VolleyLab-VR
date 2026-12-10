@@ -282,6 +282,39 @@ func _run() -> void:
 	press(KEY_SPACE)
 	await create_timer(3.8).timeout
 	check("Мяч через" in status.text, "block uses saved five-second preparation")
+	press(KEY_P)
+	await create_timer(0.3).timeout
+	check("Пауза · выберите" in status.text and lab.get_node("Panel/Block").text == "Продолжить", "manual pause is available during a drill")
+	await create_timer(2.0).timeout
+	press(KEY_P)
+	await create_timer(0.2).timeout
+	check("Мяч через" in status.text, "manual pause freezes the countdown")
+	press(KEY_M)
+	press(KEY_F4)
+	press(KEY_F5)
+	await create_timer(0.3).timeout
+	check("Средний · 10 попыток" in status.text, "difficulty and series size are configurable")
+	press(KEY_T)
+	await create_timer(0.25).timeout
+	check("Подача 1/10" in status.text, "a new drill uses the configured series size")
+	press(KEY_H)
+	press(KEY_DELETE)
+	await create_timer(0.25).timeout
+	check("Очистить все результаты" in status.text, "history requests confirmation before clearing")
+	press(KEY_DELETE)
+	await create_timer(0.25).timeout
+	check("Завершите серию" in status.text, "history can be cleared without clearing calibration")
+	var training := FileAccess.open(directory.path_join("simulated-training.json"), FileAccess.WRITE)
+	training.store_string('{"Preparation":0,"Fast":false,"History":[{"Block":true,"Contacts":4,"Successes":3}]}')
+	training.close()
+	root.remove_child(lab)
+	lab.queue_free()
+	lab = LAB.instantiate()
+	root.add_child(lab)
+	status = lab.get_node("Panel/Status")
+	press(KEY_H)
+	await create_timer(0.25).timeout
+	check("касания 4/5 · за сетку 3/5" in status.text, "history from 0.7 still loads as a series of five")
 	quit(1 if _failed else 0)
 
 func press(code: Key) -> void:

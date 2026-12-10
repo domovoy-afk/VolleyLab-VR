@@ -19,6 +19,11 @@ public partial class BlockDrill : Node3D
     private readonly BlockTrial _trial = new();
     private readonly TrainingSeries _series = new();
     private readonly BlockAttacker _attacker = new();
+    private readonly BlockAttacker _rightAttacker = new();
+    private readonly BlockAttacker _setter = new(setter: true);
+    private static readonly Vector3 LeftStrike = new(-0.78f, 2.25f, -3.4f);
+    private static readonly Vector3 RightStrike = new(0.78f, 2.25f, -3.4f);
+    private static readonly Vector3 SetOrigin = new(0.27f, 2.02f, -4.35f);
     private MeshInstance3D _ball = null!;
     private MeshInstance3D _contact = null!;
     private MeshInstance3D _net = null!;
@@ -34,6 +39,7 @@ public partial class BlockDrill : Node3D
     private string? _tracePath;
     private Queue<TraceFrame>? _trace;
     private float _recovery;
+    private bool _paused;
 
     public override void _Ready()
     {
@@ -51,6 +57,9 @@ public partial class BlockDrill : Node3D
         _leftShape = AddMesh(palm, new Color(0.3f, 1, 0.65f, 0.35f));
         _rightShape = AddMesh(palm, new Color(0.3f, 1, 0.65f, 0.35f));
         AddChild(_attacker.Root);
+        _rightAttacker.Root.Name = "RightAttacker";
+        AddChild(_rightAttacker.Root);
+        AddChild(_setter.Root);
         SetActive(false, Vector3.Zero, 1.6f);
     }
 
@@ -71,12 +80,13 @@ public partial class BlockDrill : Node3D
         return node;
     }
 
-    public void SetActive(bool enabled, Vector3 origin, float headHeight)
+    public void SetActive(bool enabled, Vector3 origin, float headHeight, int attempts = TrainingSeries.Length)
     {
         Position = origin;
         Visible = enabled;
         SetPhysicsProcess(enabled);
         Reset();
+        _series.Configure(attempts);
         InvalidateTracking();
         SetNetHeight(BlockTrial.HeightFor(headHeight));
     }
@@ -91,16 +101,24 @@ public partial class BlockDrill : Node3D
         _eastPost.Position = new(BlockTrial.NetHalfWidth, (height + 0.06f) / 2, BlockTrial.NetZ);
     }
 
-    internal event Action<int, int>? SeriesCompleted;
+    internal event Action<TrainingSeries>? SeriesCompleted;
+    internal bool Paused => _paused;
+
+    internal void TogglePause()
+    {
+        _paused = !_paused;
+        _trial.ForgetMotion();
+    }
 
     public void Start(float height, string? tracePath, float preparation, bool fast)
     {
-        if (_trial.Active || !float.IsFinite(height))
+        if (_paused || _trial.Active || !float.IsFinite(height))
             return;
         if (_series.Finished)
             _series.Reset();
         _trial.Start(height, aimRight: _series.Completed % 2 == 1, preparation, fast);
         _recovery = 0;
+        ResetPlayers();
         SetNetHeight(_trial.NetHeight);
         _tracePath = tracePath;
         _trace = tracePath is null ? null : new(TraceCapacity);
@@ -109,10 +127,20 @@ public partial class BlockDrill : Node3D
     public void Reset()
     {
         _trial.Reset();
+        _paused = false;
         _recovery = 0;
         _series.Reset();
         _trace = null;
         _tracePath = null;
+        _ball.Visible = _contact.Visible = false;
+        ResetPlayers();
+    }
+
+    private void ResetPlayers()
+    {
+        _attacker.Pose(LeftStrike, 0, 0);
+        _rightAttacker.Pose(RightStrike, 0, 0);
+        _setter.Pose(SetOrigin, 0, 0, setting: true);
     }
 
     public void InvalidateTracking()
@@ -162,6 +190,8 @@ public partial class BlockDrill : Node3D
 
     public override void _PhysicsProcess(double delta)
     {
+        if (_paused)
+            return;
         _age += (float)delta;
         bool fresh = Fresh;
         bool leftReady = ReadyPalm(_left);
@@ -172,35 +202,35 @@ public partial class BlockDrill : Node3D
         _trial.Tick((float)delta, head, fresh, _left, _right, leftReady && rightReady);
         if (_trial.State != before)
         {
-            _series.Record(_trial.State);
+            _series.Record(_trial.State, _trial.ReactionSeconds);
             if (_series.Finished)
-                SeriesCompleted?.Invoke(_series.Contacts, _series.Successes);
+                SeriesCompleted?.Invoke(_series);
         }
         if (_trace is not null && _trial.State != BlockState.Waiting)
             TraceStep((float)delta, before, from, head, fresh);
 
         float approach = _trial.ApproachProgress;
-        _ball.Visible = InFlight || _trial.Paused || (_trial.Approaching && approach >= 0.46f);
+        const float releaseAt = 0.22f;
+        _ball.Visible = InFlight || _trial.Paused || _trial.Approaching;
         _ball.Position = OpenXrHands.ToGodot(_trial.Position);
+        var strike = OpenXrHands.ToGodot(_trial.StrikeOrigin);
+        var attacker = _trial.AimRight ? _rightAttacker : _attacker;
         if (_trial.Approaching)
         {
-            float toss = Mathf.Clamp((approach - 0.46f) / 0.54f, 0, 1);
-            var strike = OpenXrHands.ToGodot(_trial.StrikeOrigin);
-            var release = strike + new Vector3(0, -0.78f, -0.46f);
-            _ball.Position = release.Lerp(strike, toss) + Vector3.Up * (0.48f * Mathf.Sin(toss * Mathf.Pi));
+            _setter.Pose(SetOrigin, Mathf.Min(1, approach / releaseAt), Mathf.Max(0, approach - releaseAt), setting: true);
+            float toss = Mathf.Clamp((approach - releaseAt) / (1 - releaseAt), 0, 1);
+            var release = SetOrigin - Vector3.Back * BlockTrial.StrikeBallOffset + Vector3.Up * 0.08f;
+            _ball.Position = approach < releaseAt ? _setter.HandPosition + Vector3.Up * 0.08f :
+                release.Lerp(strike, toss) + Vector3.Up * (0.62f * Mathf.Sin(toss * Mathf.Pi));
+            attacker.Pose(strike, approach, 0);
         }
         if (_trial.State is BlockState.Incoming or BlockState.Rebounded or BlockState.Returned or BlockState.Outside or BlockState.Miss)
         {
             if (_recovery < 0.4f)
             {
-                _attacker.Pose(OpenXrHands.ToGodot(_trial.StrikeOrigin), 1, _recovery);
+                attacker.Pose(strike, 1, _recovery);
                 _recovery += (float)delta;
             }
-        }
-        else
-        {
-            var strike = _trial.State == BlockState.Waiting ? _trial.StrikeOrigin : new N.Vector3(-0.27f, 2.25f, -3.4f);
-            _attacker.Pose(OpenXrHands.ToGodot(strike), _trial.ApproachProgress, 0);
         }
         _contact.Visible = _trial.Contact.HasValue;
         if (_trial.Contact is { } point)
@@ -246,14 +276,17 @@ public partial class BlockDrill : Node3D
             -OpenXrHands.ToGodot(palm.Forward));
     }
 
-    public string PoseStatus => !Fresh ? "Покажите обе кисти" :
+    public string PoseStatus => _trial.ContactRight is { } right ?
+        $"{(right ? "Правая" : "Левая")} ладонь" + (_trial.ContactSeconds is { } time ? $" · удар — контакт {time * 1000:F0} мс" : "") :
+        !Fresh ? "Покажите обе кисти" :
         _trial.State is BlockState.Incoming or BlockState.Rebounded ? "Ладони отслеживаются" :
         ReadyPalm(_left) && ReadyPalm(_right) ? "Ладони готовы" : "Ладони к сетке · пальцы вверх";
 
     public string StartLabel => _series.Finished ? "Новая серия" : _trial.State == BlockState.TrackingLost ? "Повтор" :
         !_trial.Active && _series.Completed > 0 ? "Следующая" : "Пуск";
 
-    internal bool InFlight => (_trial.State is BlockState.Incoming or BlockState.Rebounded) && !_trial.Paused;
+    internal bool InFlight => !_paused && (_trial.State is BlockState.Incoming or BlockState.Rebounded) && !_trial.Paused;
+    internal float? SeriesReaction => _series.Finished ? _series.MeanReaction : null;
 
     public string SeriesStatus
     {
@@ -261,12 +294,14 @@ public partial class BlockDrill : Node3D
         {
             int current = _trial.Active || _trial.State == BlockState.TrackingLost
                 ? _series.Completed + 1 : Math.Max(1, _series.Completed);
-            string progress = $"{(_series.Finished ? "Итог" : "Атака")} {current}/{TrainingSeries.Length}";
-            return $"{progress} · Касания {_series.Contacts} · За сетку {_series.Successes}";
+            string progress = $"{(_series.Finished ? "Итог" : "Атака")} {current}/{_series.Limit}";
+            string accuracy = _series.Finished ? $" ({(double)_series.Successes / _series.Limit:P0})" : "";
+            return $"{progress} · Касания {_series.Contacts} · За сетку {_series.Successes}{accuracy}";
         }
     }
 
-    public string Status => _trial.Paused ? "Пауза · верните кисти" : _trial.State switch
+    public string Status => _paused ? "Пауза · выберите «Продолжить»" :
+        _trial.Paused ? "Пауза · верните кисти" : _trial.State switch
     {
         BlockState.Waiting when _trial.WaitingForPalms => "Ждём обе ладони",
         BlockState.Waiting when _trial.Approaching => "Нападающий разбегается",

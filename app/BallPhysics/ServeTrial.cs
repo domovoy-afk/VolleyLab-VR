@@ -24,6 +24,7 @@ public sealed class ServeTrial
     private Vector3 _velocity;
     private ContactSurface? _previous;
     private bool _machine;
+    private Vector2 _aimOffset;
 
     public ServeState State { get; private set; }
     public Vector3 Position { get; private set; } = Source;
@@ -37,13 +38,14 @@ public sealed class ServeTrial
     public bool WaitingForPlatform => State == ServeState.Countdown && _countdown == 0;
 
     public bool Start(float headHeight, bool sessionFocused, float preparation = PreparationSeconds,
-        bool fast = false, bool machine = false)
+        bool fast = false, bool machine = false, Vector2 aimOffset = default)
     {
         if (Active || !sessionFocused || !float.IsFinite(headHeight))
             return false;
 
         Position = machine ? MachineSource : Source;
         _machine = machine;
+        _aimOffset = aimOffset;
         Landing = null;
         ContactPoint = null;
         StoppedNearPlayer = false;
@@ -67,6 +69,8 @@ public sealed class ServeTrial
         _lostTime = 0;
         _countdown = 0;
     }
+
+    internal void ForgetMotion() => _previous = null;
 
     public void Tick(float seconds, bool trackingAvailable, ContactSurface? surface, Vector3 headPosition)
     {
@@ -92,6 +96,10 @@ public sealed class ServeTrial
                 // Aim at the detected platform once. From here the ball follows its own trajectory.
                 float flight = _flightSeconds;
                 var reception = platform.Center + platform.Normal * (BallRadius * 0.35f);
+                if (_aimOffset.X != 0)
+                    reception.X = Math.Clamp(reception.X + _aimOffset.X, -0.45f, 0.45f);
+                if (_aimOffset.Y != 0)
+                    reception.Y = Math.Clamp(reception.Y + _aimOffset.Y, 0.50f, _headHeight - 0.17f);
                 _velocity = (reception - Position - Gravity * (0.5f * flight * flight)) / flight;
                 _previous = platform;
                 State = ServeState.Incoming;

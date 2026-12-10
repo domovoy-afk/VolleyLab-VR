@@ -1,6 +1,7 @@
 param(
     [ValidateSet('Build', 'Editor', 'Simulate', 'Test', 'Export')]
-    [string]$Task = 'Build'
+    [string]$Task = 'Build',
+    [switch]$Release
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
@@ -42,13 +43,15 @@ try {
             Assert-Exit 'Tracking logic tests'
             $env:VOLLEYLAB_TEST_DATA = Join-Path $local "test-data/$([guid]::NewGuid())"
             New-Item -ItemType Directory -Force $env:VOLLEYLAB_TEST_DATA | Out-Null
-            & $godot.FullName --headless --path $app --xr-mode off --script res://Tests/tracking_smoke.gd -- --simulate
+            & $godot.FullName --headless --path $app --xr-mode off --log-file "$env:VOLLEYLAB_TEST_DATA/godot.log" --script res://Tests/tracking_smoke.gd -- --simulate
             Assert-Exit 'Godot scene tests'
         }
         'Export' {
             $jdk = Get-ChildItem "$local/jdk" -Directory | Select-Object -First 1
             $env:JAVA_HOME = $jdk.FullName
             $env:ANDROID_HOME = Join-Path $local 'android'
+            $env:ANDROID_USER_HOME = Join-Path $local 'android-user'
+            New-Item -ItemType Directory -Force $env:ANDROID_USER_HOME | Out-Null
             $env:GRADLE_USER_HOME = Join-Path $local 'gradle'
             $env:PATH = "$env:JAVA_HOME/bin;$env:PATH"
             $env:GODOT_ANDROID_KEYSTORE_DEBUG_PATH = Join-Path $local 'debug.keystore'
@@ -59,12 +62,18 @@ try {
                 Assert-Exit 'Debug signing key generation'
             }
             New-Item -ItemType Directory -Force artifacts | Out-Null
-            $apk = Join-Path $root "artifacts/VolleyLab-VR-0.7.1-Quest-debug-$([guid]::NewGuid().ToString('N').Substring(0,8)).apk"
+            $version = (Select-String -LiteralPath "$app/project.godot" -Pattern '^config/version="([^"]+)"$').Matches[0].Groups[1].Value
+            $buildType = if ($Release) { 'release' } else { 'debug' }
+            if ($Release -and (-not $env:GODOT_ANDROID_KEYSTORE_RELEASE_PATH -or
+                -not $env:GODOT_ANDROID_KEYSTORE_RELEASE_USER -or -not $env:GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD)) {
+                throw 'Set the existing Android release signing credentials before exporting a release APK.'
+            }
+            $apk = Join-Path $root "artifacts/VolleyLab-VR-$version-Quest-$buildType-$([guid]::NewGuid().ToString('N').Substring(0,8)).apk"
             $options = @('--headless', '--path', $app, '--xr-mode', 'off')
             if (-not (Test-Path -LiteralPath "$app/android/build/gradlew.bat")) {
                 $options += '--install-android-build-template'
             }
-            & $godot.FullName @options --export-debug 'Quest 3S' $apk
+            & $godot.FullName @options "--export-$buildType" 'Quest 3S' $apk
             Assert-Exit 'Quest APK export'
             if (-not (Test-Path -LiteralPath $apk) -or (Get-Item -LiteralPath $apk).Length -eq 0) {
                 throw 'Godot did not produce a new nonempty APK.'
@@ -79,6 +88,11 @@ try {
                 throw 'Unexpected APK package or ABI.'
             }
             $badging | Select-String '^(package:|native-code:)'
+            $permissions = & "$androidTools/aapt.exe" dump permissions $apk
+            Assert-Exit 'APK permissions'
+            if (($permissions -join "`n") -match 'com\.oculus\.permission\.EYE_TRACKING|android\.permission\.INTERNET') {
+                throw 'The Quest APK declares eye tracking or Internet access.'
+            }
             $entries = & "$androidTools/aapt.exe" list $apk
             Assert-Exit 'APK entries'
             foreach ($required in @(
