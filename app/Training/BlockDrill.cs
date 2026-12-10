@@ -102,6 +102,8 @@ public partial class BlockDrill : Node3D
     }
 
     internal event Action<TrainingSeries>? SeriesCompleted;
+    internal TrainingSeries Series => _series;
+    internal bool AttemptActive => _trial.Active;
     internal bool Paused => _paused;
 
     internal void TogglePause()

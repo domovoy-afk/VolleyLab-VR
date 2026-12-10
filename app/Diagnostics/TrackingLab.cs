@@ -11,6 +11,8 @@ namespace VolleyLab.Diagnostics;
 
 public partial class TrackingLab : Node3D
 {
+    private const float AutoIntervalSeconds = 3f;
+    private const float AutoResultSeconds = 0.85f;
     private readonly HandFilter _leftFilter = new();
     private readonly HandFilter _rightFilter = new();
     private readonly CalibrationCapture _capture = new();
@@ -32,6 +34,9 @@ public partial class TrackingLab : Node3D
     private TrainingProgress _progress = null!;
     private readonly FrameTimingLog _frameTiming = new();
     private bool _training;
+    private bool _automatic;
+    private int _autoCompleted;
+    private float _autoDelay;
     private Label3D[] _controls = null!;
     private MeshInstance3D _platform = null!;
     private StandardMaterial3D _platformMaterial = null!;
@@ -56,6 +61,9 @@ public partial class TrackingLab : Node3D
     private string _message = "";
     private Vector3 HeadPosition => _simulated ? _desktop.Position : _head.Position;
     private Vector3 StandingPosition => HeadPosition with { Y = 0 };
+    private TrainingSeries CurrentSeries => _blocking ? _block.Series : _drill.Series;
+    private bool AttemptActive => _blocking ? _block.AttemptActive : _drill.AttemptActive;
+    private bool ExercisePaused => _blocking ? _block.Paused : _drill.Paused;
 
     public override void _Ready()
     {
@@ -164,6 +172,7 @@ public partial class TrackingLab : Node3D
             case Key.F5 when _menu == MenuPage.Settings: Activate(5); break;
             case Key.Delete when _menu == MenuPage.History: Activate(3); break;
             case Key.P when _training || _blocking: Activate(3); break;
+            case Key.A when _training || _blocking: Activate(5); break;
             case Key.Space when _training || _blocking: Activate(0); break;
             case Key.Key6: _simulation = 6; break;
             case Key.Key7: _simulation = 7; break;
@@ -208,6 +217,7 @@ public partial class TrackingLab : Node3D
             _drill.Sample(pose, measuredState, trackingAvailable, head);
         if (_blocking)
             _block.Sample(left, _leftJoints, right, _rightJoints, head, reliable);
+        UpdateAutomatic(seconds);
         var (state, visualPose) = _feedback.Update(pose, measuredState, seconds);
         var color = state switch
         {
@@ -370,6 +380,11 @@ public partial class TrackingLab : Node3D
             }
             return;
         }
+        if (index == 5 && (_training || _blocking))
+        {
+            ToggleAutomatic();
+            return;
+        }
         if (_menu is MenuPage.Settings or MenuPage.History)
         {
             if (index == 2)
@@ -419,25 +434,19 @@ public partial class TrackingLab : Node3D
             _refresh = 0.12f;
             return;
         }
-        if (_blocking)
+        if (_training || _blocking)
         {
             if (index == 1)
-                _block.Reset();
-            else if (_simulated || _focused)
-                _block.Start(HeadPosition.Y,
-                    _logging ? CalibrationStorage.DiagnosticPath("last-block.json", _simulated) : null,
-                    _progress.PreparationSeconds, _progress.Fast || _progress.Level == 2);
-            return;
-        }
-
-        if (_training)
-        {
-            if (index == 1)
-                _drill.Clear();
-            else if (_profiles.Length > 0)
-                _drill.Serve(HeadPosition.Y, _simulated || _focused,
-                    _logging ? CalibrationStorage.DiagnosticPath("last-serve.json", _simulated) : null,
-                    _progress.PreparationSeconds, _progress.Fast);
+            {
+                StopAutomatic();
+                ResetSeries(_progress.Attempts);
+            }
+            else if (index == 0 && _autoDelay <= 0 && !ExercisePaused)
+            {
+                if (CurrentSeries.Finished && !AttemptActive)
+                    ResetSeries(_progress.Attempts);
+                LaunchAttempt(_automatic ? AutoIntervalSeconds : _progress.PreparationSeconds);
+            }
             return;
         }
 
@@ -460,8 +469,73 @@ public partial class TrackingLab : Node3D
         _message = "";
     }
 
+    private void LaunchAttempt(float preparation)
+    {
+        if (!_simulated && !_focused)
+            return;
+        if (_blocking)
+            _block.Start(HeadPosition.Y,
+                _logging ? CalibrationStorage.DiagnosticPath("last-block.json", _simulated) : null,
+                preparation, _progress.Fast || _progress.Level == 2);
+        else if (_profiles.Length > 0)
+            _drill.Serve(HeadPosition.Y, true,
+                _logging ? CalibrationStorage.DiagnosticPath("last-serve.json", _simulated) : null,
+                preparation, _progress.Fast);
+    }
+
+    private void ResetSeries(int attempts)
+    {
+        if (_blocking)
+            _block.Reset();
+        else
+            _drill.Clear();
+        CurrentSeries.Configure(attempts);
+    }
+
+    private void ToggleAutomatic()
+    {
+        if (_automatic)
+        {
+            StopAutomatic();
+        }
+        else if (!AttemptActive && (_blocking || _profiles.Length > 0) && (_simulated || _focused))
+        {
+            ResetSeries(TrainingSeries.Length);
+            _automatic = true;
+            _autoCompleted = 0;
+            LaunchAttempt(AutoIntervalSeconds);
+        }
+        _refresh = 0.12f;
+    }
+
+    private void StopAutomatic()
+    {
+        _automatic = false;
+        _autoDelay = 0;
+    }
+
+    private void UpdateAutomatic(float seconds)
+    {
+        if (!_automatic || ExercisePaused || (!_focused && !_simulated))
+            return;
+        if (CurrentSeries.Finished)
+        {
+            StopAutomatic();
+            return;
+        }
+        if (CurrentSeries.Completed != _autoCompleted)
+        {
+            _autoCompleted = CurrentSeries.Completed;
+            _autoDelay = AutoResultSeconds;
+            return;
+        }
+        if (_autoDelay > 0 && (_autoDelay -= seconds) <= 0)
+            LaunchAttempt(AutoIntervalSeconds - AutoResultSeconds);
+    }
+
     private void SetTraining(bool enabled, bool blocking = false)
     {
+        StopAutomatic();
         _frameTiming.ResetWindow();
         _menu = MenuPage.Exercise;
         _training = enabled;
@@ -481,7 +555,9 @@ public partial class TrackingLab : Node3D
         _controls[3].Visible = true;
         _controls[3].Text = exercise ? "Пауза" : "Блок";
         _controls[4].Visible = !exercise;
-        _controls[5].Visible = false;
+        _controls[5].Visible = exercise;
+        _controls[5].Text = "Авто ×5";
+        _controls[5].Position = new Vector3(0.65f, exercise ? -0.225f : -0.41f, 0.024f);
         _controls[4].Text = "Меню";
         _controls[0].Position = _controls[0].Position with { X = -0.75f };
         _controls[1].Position = _controls[1].Position with { X = -0.25f };
@@ -562,7 +638,7 @@ public partial class TrackingLab : Node3D
         if (_blocking)
         {
             _status.Modulate = new Color("dcf4ff");
-            _controls[0].Text = _block.StartLabel;
+            ShowAutomaticControl(_block.StartLabel);
             _controls[3].Text = _block.Paused ? "Продолжить" : "Пауза";
             var log = _logging ? "\nЛог вкл." : "";
             string measure = _block.SeriesReaction is { } reaction ? $"Реакция в серии · {reaction * 1000:F0} мс" : "Блок с места · без прыжка";
@@ -583,7 +659,7 @@ public partial class TrackingLab : Node3D
             string target = _progress.Level == 0 ? "Цель · бирюзовое кольцо" : TrainingProgress.LevelName(_progress.Level);
             if (_logging)
                 target += " · Лог вкл.";
-            _controls[0].Text = _drill.ServeLabel;
+            ShowAutomaticControl(_drill.ServeLabel);
             _controls[3].Text = _drill.Paused ? "Продолжить" : "Пауза";
             _status.Modulate = color;
             _status.Text = $"{(_simulated ? "СИМУЛЯЦИЯ" : "ОСТАВАЙТЕСЬ НА МЕСТЕ")}\n{hint}\n{label}\n{_drill.SeriesStatus}\n{target}";
@@ -600,6 +676,14 @@ public partial class TrackingLab : Node3D
         _status.Text = $"{mode}\n{label}\n{metrics}\n" +
             $"Руки: {SourceLabel(left.Source)} / {SourceLabel(right.Source)}\n" +
             $"Локти: {SourceLabel(leftArm.Source)} / {SourceLabel(rightArm.Source)}\n{capture}";
+    }
+
+    private void ShowAutomaticControl(string manualLabel)
+    {
+        _controls[0].Text = manualLabel;
+        _controls[0].Visible = !_automatic || _autoDelay <= 0;
+        _controls[5].Visible = _automatic || !AttemptActive;
+        _controls[5].Text = _automatic ? "Авто выкл." : "Авто ×5";
     }
 
     private string HistoryText()

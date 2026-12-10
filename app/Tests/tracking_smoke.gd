@@ -315,7 +315,51 @@ func _run() -> void:
 	press(KEY_H)
 	await create_timer(0.25).timeout
 	check("касания 4/5 · за сетку 3/5" in status.text, "history from 0.7 still loads as a series of five")
+	Engine.time_scale = 2.0
+	press(KEY_M)
+	press(KEY_F5)
+	press(KEY_T)
+	press(KEY_1)
+	press(KEY_A)
+	check(await wait_status(status, "Мяч в полёте", 5) >= 0, "automatic reception launches from its own control")
+	press(KEY_4)
+	check(await wait_status(status, "повторите подачу", 2) >= 0, "automatic reception waits for explicit retry after tracking loss")
+	press(KEY_1)
+	await create_timer(3.5).timeout
+	check("Подача 1/5" in status.text and "повторите подачу" in status.text, "tracking loss does not count or start the next ball")
+	press(KEY_SPACE)
+	var start_control: Label3D = lab.get_node("Panel/Calibration")
+	var wait_for_result := 0.0
+	while start_control.visible and wait_for_result < 7:
+		await process_frame
+		wait_for_result += root.get_process_delta_time()
+	check(not start_control.visible, "retry keeps the automatic series active")
+	var gap := await wait_status(status, "Мяч в полёте", 4)
+	check(gap >= 2.7 and gap <= 3.3, "automatic reception waits about three seconds after a result (%.2f s)" % gap)
+	check(await wait_status(status, "Итог 5/5", 28) >= 0, "automatic reception ends after five scored attempts")
+	press(KEY_SPACE)
+	await create_timer(0.3).timeout
+	check("Подача 1/10" in status.text, "automatic mode leaves the configured manual series size intact")
+	press(KEY_B)
+	press(KEY_7)
+	press(KEY_A)
+	check(await wait_status(status, "Блок · мяч вернулся за сетку", 7) >= 0, "automatic block launches the first attack")
+	press(KEY_P)
+	await create_timer(3.5).timeout
+	check("Пауза · выберите" in status.text and "Атака 1/5" in status.text, "pausing between automatic attacks keeps the queue stopped")
+	press(KEY_P)
+	check(await wait_status(status, "Итог 5/5", 25) >= 0, "automatic block ends after five scored attacks")
+	await create_timer(4.0).timeout
+	check("Итог 5/5" in status.text and lab.get_node("Panel/Extra").text == "Авто ×5", "no sixth automatic attack starts")
+	Engine.time_scale = 1.0
 	quit(1 if _failed else 0)
+
+func wait_status(status: Label3D, text: String, timeout: float) -> float:
+	var elapsed := 0.0
+	while text not in status.text and elapsed < timeout:
+		await process_frame
+		elapsed += root.get_process_delta_time()
+	return elapsed if text in status.text else -1.0
 
 func press(code: Key) -> void:
 	var event := InputEventKey.new()
